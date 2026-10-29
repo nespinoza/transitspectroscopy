@@ -1219,3 +1219,16 @@ User: keep the saturated core, cut groups before the spill ("This is the way").
   wasp39_optimal.py): +63 +- 10, rms 170, chi2 333/36; errors 47 ppm. 0.08 um bins: rms 117
   (masked 272), median error 45 (92). results/spectrum_prism_soss_groupcut.png.
 - Deleted regenerable rates: hybrid, crds, trunc (degree-4) variants.
+
+## WASP-39 b PRISM: joint fit of all integrations vs mean ramp (2026-10-29)
+
+User: fit all integrations of a pixel simultaneously (flux varies between integrations), vs the
+mean ramp with the zero point fixed (reset one group before group 0; corrected 5-group ramps
+cross zero at -0.99 +- 0.01 groups).
+- [x] wasp39_joint_fit.py (raw groups - superbias - background rows; reset noise 27.9 DN, read
+  7.2 DN). Flux spread here: transit 2.1%, long-term trend 0.04-0.17% (by band).
+- [x] Test 1 (99 pixels with 5 groups > 15 kDN cut to k groups; depth - 5-group depth): 2 groups,
+  degree 2: mean -318 rms 469, joint -317 rms 469 (identical); joint degree 3/4 +5590/-20097
+  (not constrained); zero free fails. 3 groups degree 3: mean +3 rms 301, joint +15 rms 302.
+- [x] Test 2 (columns 88-126, 2 groups): degree 2 column sum 21089 (mean) / 21102 (joint), row 15
+  18895 (too shallow); degree >= 3 joint unusable. results/prism_joint_fit.json.
