@@ -1232,3 +1232,19 @@ cross zero at -0.99 +- 0.01 groups).
   (not constrained); zero free fails. 3 groups degree 3: mean +3 rms 301, joint +15 rms 302.
 - [x] Test 2 (columns 88-126, 2 groups): degree 2 column sum 21089 (mean) / 21102 (joint), row 15
   18895 (too shallow); degree >= 3 joint unusable. results/prism_joint_fit.json.
+
+## WASP-39 b PRISM: charge-sharing model prototype (2026-10-29)
+
+User: model charge sharing with the 8 neighbours together with the non-linearity.
+- [x] wasp39_charge_sharing.py: Q = g(x) (classical, shared Chebyshev, g(0) = 0 at the reset),
+  increments = lambda_p + sum_q kappa_d m_pq (Qbar_q - Qbar_p)/S (antisymmetric: conserves
+  charge), exchange from first-pass CRDS charges/rates; linear; lambda (and optionally a2) per
+  pixel profiled. Out-of-transit median ramps of the groups kept; even columns fit, odd test.
+- [x] chi2/dof (test): shared degree 3 6395 -> + symmetric kernel 2222 -> + up/down and
+  charge-dependent kernel 1305 -> + per-pixel a2 191. Cutting columns 145-200 to 2 groups:
+  depth change -544 (no kernel) vs +39 (kernel).
+- [x] Same estimator for all (earlier 'reference' depths mixed estimators): columns 150-189 package
+  self 22268, CRDS 22328, models 22327-22507. Per 0.04 um bin vs SOSS (scatter after the mean,
+  0.86-1.70 um, 2-group columns): CRDS cut 309, shared degree 4 + up/down kernel 224; per-pixel
+  a2 unstable with 2 groups (592 to 27000); 1.70-2.06 um: 99 (pixel a2 deg 4) to 140.
+  wasp39_charge_sharing_bins.py, results/prism_charge_sharing.json.
