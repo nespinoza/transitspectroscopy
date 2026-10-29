@@ -1366,3 +1366,16 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     and lambda_in / lambda_out shift by ~10%. Fitting lambda per state amplifies any model error.
     Fixed before this: groups used in transit = those of out of transit; g'(0) = 1 (lambda and g
     scale were degenerate); priors for knee knots / spill offsets no data reach.
+- [~] prism_forward_model.py (results/prism_multi_forward_map.json; JAX 0.4.38 + NumPyro 0.16.1
+  + Optax 0.2.4 installed in the env): charge integrated in midpoint steps (<= 2.5 kDN each),
+  collection falling linearly to 0 over the last W of the well (a logistic lets full pixels
+  creep ~W per group), blooming c = eta x simplex, exchange kappa >= 0 (negative = unstable
+  anti-diffusion), read-out R_p(Q) cubic, bias per pixel/dataset, in transit lambda_out
+  (1 - delta_bin): depths are model parameters. L-BFGS MAP, 2000 steps (40 min), floor 1e-3 +
+  1 DN fixed (free per-dataset floors grew to 3-15% and left delta unconstrained):
+  chi2/obs Kepler-51 52, TOI-3714 235, PH2 983, HATS-72 3261, WASP-39 out/in 3731/3520 (linear
+  joint model: 24 / 9 / 55 / 53 / 141); still decreasing. bins - SOSS rms 11297 / 7293 ppm.
+  eta 0.91, kappa_v -> 0: blooming takes over the vertical exchange (degenerate); residuals
+  in rows 13/14/16 and in group 0 (bright datasets); Kepler-51 bright pixels 4% off late.
+  Fixed on the way: CRDS c0 offset (crds(0) != 0) had biased the start by ~80 DN/group.
+  NUTS not run: no point sampling a model that does not fit.
