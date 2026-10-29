@@ -1,0 +1,1276 @@
+{
+ "TOP": 58974.770390625,
+ "equations": 9020,
+ "pixels": 1804,
+ "parameters": 6922,
+ "rates": "lambda of pass 2",
+ "hyperparameters": {
+  "a rows": 0.5,
+  "a columns": 10.0,
+  "a2 sigma": 0.003,
+  "a3 sigma": 0.003,
+  "a4 sigma": 0.001,
+  "k rows": 1.0,
+  "k columns": 20.0,
+  "k charge": 1.0,
+  "k sigma": 0.01
+ },
+ "search": [
+  {
+   "a rows": 1.0,
+   "a columns": 20.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 40968.7799860444
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 20.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 36195.18122209931
+  },
+  {
+   "a rows": 1.0,
+   "a columns": 20.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 40968.7799860444
+  },
+  {
+   "a rows": 2.0,
+   "a columns": 20.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 51211.62239278605
+  },
+  {
+   "a rows": 4.0,
+   "a columns": 20.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 153440.5905259716
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 5.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 50159.504904318994
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 35624.71691834326
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 20.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 36195.18122209931
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 40.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 51741.38095999056
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.001,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 41061.33347989503
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 36029.34551119397
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 35624.71691834326
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.03,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 37143.50879634667
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.1,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 37840.986590766
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.0003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 44003.3715713233
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.001,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 38964.381685060725
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 35624.71691834326
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.01,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 36043.62977548529
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.03,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 36372.38974074828
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.0001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 51126.273684145286
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.0003,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 45483.933201711916
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 35624.71691834326
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 34647.93933130362
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.01,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 34945.23037395045
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 0.5,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 37448.64735335594
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 34647.93933130362
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 2.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 97527.83789457568
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 4.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 571558.0710763315
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 5.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 43740.45938022855
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 10.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 45055.633638178086
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 34647.93933130362
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 31548.533660350346
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 0.3,
+   "k sigma": 0.03,
+   "value": 52215.24090437946
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 0.6,
+   "k sigma": 0.03,
+   "value": 46050.76202281162
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 31548.533660350346
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 2.0,
+   "k sigma": 0.03,
+   "value": 58025.1726165934
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.003,
+   "value": 37073.872526336316
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 30043.2981503602
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 31548.533660350346
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.1,
+   "value": 40006.02447956929
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.3,
+   "value": 877688.616539223
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 30043.2981503602
+  },
+  {
+   "a rows": 1.0,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 31622.019177985894
+  },
+  {
+   "a rows": 2.0,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 36776.31757465331
+  },
+  {
+   "a rows": 4.0,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 52321.72523277492
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 5.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 31662.763637887314
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 30043.2981503602
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 20.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 35826.31738809973
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 40.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 47720.689536329664
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.001,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 29788.45658137041
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27668.588115644303
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.01,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 30043.2981503602
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.03,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 33786.32565801122
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.1,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 35997.824972804265
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.0003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 35766.14290124471
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.001,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 28661.575923094646
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27668.588115644303
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.01,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 29035.16516057684
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.03,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 29846.25483151788
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.0001,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 37914.92791836523
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.0003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 31238.816816568255
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27608.070704824015
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.003,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27668.588115644303
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.01,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27794.862096870635
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 0.5,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 30227.59332384249
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27608.070704824015
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 2.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 49291.59188201616
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 4.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 431923.5917067391
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 5.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 31898.753387164008
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 10.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 31834.047587810062
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27204.315580692502
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 40.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27608.070704824015
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 0.3,
+   "k sigma": 0.01,
+   "value": 28081.62043534515
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 0.6,
+   "k sigma": 0.01,
+   "value": 28169.57888643243
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27204.315580692502
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 2.0,
+   "k sigma": 0.01,
+   "value": 36311.869664097554
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.003,
+   "value": 27797.856489363992
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.01,
+   "value": 27204.315580692502
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.03,
+   "value": 36029.34551119397
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.1,
+   "value": 138087.62922262587
+  },
+  {
+   "a rows": 0.5,
+   "a columns": 10.0,
+   "a2 sigma": 0.003,
+   "a3 sigma": 0.003,
+   "a4 sigma": 0.001,
+   "k rows": 1.0,
+   "k columns": 20.0,
+   "k charge": 1.0,
+   "k sigma": 0.3,
+   "value": 557730.6222319251
+  }
+ ],
+ "GP non-linearity + GP charge migration + overflow": {
+  "held_out_chi2_dof": 27204.315580692502,
+  "fit_seg1_chi2_dof": 758.4974608830103,
+  "seg4_from_seg1_chi2_dof": {
+   "kept 5": 99.98379918866841,
+   "kept < 5 (cut before)": 1370.137402104608,
+   "all": 773.7847958574902
+  },
+  "fit_out_chi2_dof": 1027.332329640086,
+  "fixed_out": {
+   "A2": 0.273457779017959,
+   "A3": 0.02777380522848873,
+   "A4": 0.0035919290067107515,
+   "B h c^0": -0.21243819843898729,
+   "B h c^1": 0.21797403200165652,
+   "B h c^2": -0.044567837867999276,
+   "B v c^0": -0.14561229735264125,
+   "B v c^1": 0.16109041725913714,
+   "B v c^2": -0.02756066087291268,
+   "B d c^0": -0.061162624815668185,
+   "B d c^1": 0.04599591834049804,
+   "B d c^2": -0.010156002320600563
+  },
+  "overflow_leaving_fraction": {
+   "45000.0": -0.09335637681534742,
+   "50000.0": -0.023215841872173817,
+   "53000.0": 0.02165190154147978,
+   "55000.0": -0.04997946940062593,
+   "57000.0": -0.285114292328265
+  }
+ },
+ "GP non-linearity + GP charge migration, no overflow": {
+  "held_out_chi2_dof": 27528.466126845986,
+  "fit_seg1_chi2_dof": 2585.318883900623,
+  "seg4_from_seg1_chi2_dof": {
+   "kept 5": 123.89243397881809,
+   "kept < 5 (cut before)": 4766.48393123325,
+   "all": 2586.730606302815
+  },
+  "fit_out_chi2_dof": 3493.156530238778,
+  "fixed_out": {
+   "A2": 0.2685735335947814,
+   "A3": 0.0039928868053847105,
+   "A4": -0.009108100934302395,
+   "B h c^0": 0.24063676299597664,
+   "B h c^1": -0.08482148986177249,
+   "B h c^2": -0.009244397998393106,
+   "B v c^0": -0.24935156010904108,
+   "B v c^1": 0.23256392647180266,
+   "B v c^2": -0.03767185219666894,
+   "B d c^0": -0.23603010850741168,
+   "B d c^1": 0.1841832745751189,
+   "B d c^2": -0.026872498869814986
+  },
+  "overflow_leaving_fraction": {
+   "45000.0": 0.0,
+   "50000.0": 0.0,
+   "53000.0": 0.0,
+   "55000.0": 0.0,
+   "57000.0": 0.0
+  }
+ },
+ "GP non-linearity + overflow, no charge migration": {
+  "held_out_chi2_dof": 223063.892330139,
+  "fit_seg1_chi2_dof": 24537.049234682483,
+  "seg4_from_seg1_chi2_dof": {
+   "kept 5": 1315.7913380633306,
+   "kept < 5 (cut before)": 45359.55394912545,
+   "all": 24680.470284175557
+  },
+  "fit_out_chi2_dof": 33419.09897092419,
+  "fixed_out": {
+   "A2": -0.12776842911411693,
+   "A3": -0.17292876788687936,
+   "A4": -0.03187071970508403,
+   "B h c^0": 0.0,
+   "B h c^1": 0.0,
+   "B h c^2": 0.0,
+   "B v c^0": 0.0,
+   "B v c^1": 0.0,
+   "B v c^2": 0.0,
+   "B d c^0": 0.0,
+   "B d c^1": 0.0,
+   "B d c^2": 0.0
+  },
+  "overflow_leaving_fraction": {
+   "45000.0": -0.5143782125814322,
+   "50000.0": -1.0575459886706011,
+   "53000.0": -0.7480916546137979,
+   "55000.0": -0.545267098814012,
+   "57000.0": -0.777016313610317
+  }
+ },
+ "GP non-linearity, no charge migration or overflow": {
+  "held_out_chi2_dof": 306901.9462352251,
+  "fit_seg1_chi2_dof": 267887.64207011694,
+  "seg4_from_seg1_chi2_dof": {
+   "kept 5": 533.5057873915098,
+   "kept < 5 (cut before)": 500936.78095301776,
+   "all": 265991.3407837908
+  },
+  "fit_out_chi2_dof": 306096.26011479896,
+  "fixed_out": {
+   "A2": 0.3715750165122005,
+   "A3": 0.15026578094496085,
+   "A4": 0.01602092137063437,
+   "B h c^0": 0.0,
+   "B h c^1": 0.0,
+   "B h c^2": 0.0,
+   "B v c^0": 0.0,
+   "B v c^1": 0.0,
+   "B v c^2": 0.0,
+   "B d c^0": 0.0,
+   "B d c^1": 0.0,
+   "B d c^2": 0.0
+  },
+  "overflow_leaving_fraction": {
+   "45000.0": 0.0,
+   "50000.0": 0.0,
+   "53000.0": 0.0,
+   "55000.0": 0.0,
+   "57000.0": 0.0
+  }
+ },
+ "shared non-linearity + kappa_o(c) polynomial": {
+  "held_out_chi2_dof": 214354.30638194928,
+  "fit_seg1_chi2_dof": 257693.77993376987,
+  "seg4_from_seg1_chi2_dof": {
+   "kept 5": 15741.890733760632,
+   "kept < 5 (cut before)": 468530.8868656941,
+   "all": 255940.93136472534
+  },
+  "fit_out_chi2_dof": 349435.1170602835,
+  "fixed_out": {
+   "A2": 0.023135271792407232,
+   "A3": -0.04812921222294101,
+   "A4": -0.027333389741957006,
+   "B h c^0": -0.45422295800838575,
+   "B h c^1": 0.1556029576186556,
+   "B h c^2": -0.01438328290690009,
+   "B v c^0": 0.04877351158537883,
+   "B v c^1": -0.04636621175205473,
+   "B v c^2": 0.009565922143909675,
+   "B d c^0": 0.0556739524170739,
+   "B d c^1": -0.06088074688368903,
+   "B d c^2": 0.016026804218246184
+  },
+  "overflow_leaving_fraction": {
+   "45000.0": 0.0,
+   "50000.0": 0.0,
+   "53000.0": 0.0,
+   "55000.0": 0.0,
+   "57000.0": 0.0
+  }
+ },
+ "shared non-linearity + kappa_o(c) polynomial + overflow": {
+  "held_out_chi2_dof": 408086.997687442,
+  "fit_seg1_chi2_dof": 61354.821189018985,
+  "seg4_from_seg1_chi2_dof": {
+   "kept 5": 5652.03614781628,
+   "kept < 5 (cut before)": 110159.2210112897,
+   "all": 61091.82324002474
+  },
+  "fit_out_chi2_dof": 81361.32638725862,
+  "fixed_out": {
+   "A2": 0.07645693869884664,
+   "A3": 0.000627896420639679,
+   "A4": -0.005108462493271807,
+   "B h c^0": -0.3536549463956957,
+   "B h c^1": 0.06317574998218564,
+   "B h c^2": -0.0018705342413808282,
+   "B v c^0": 0.029605924131118688,
+   "B v c^1": -0.037518775556611636,
+   "B v c^2": 0.009538307238520413,
+   "B d c^0": 0.020593451865244985,
+   "B d c^1": -0.02224699950348827,
+   "B d c^2": 0.006566181843004562
+  },
+  "overflow_leaving_fraction": {
+   "45000.0": -0.48550676052669994,
+   "50000.0": -0.7822562281808011,
+   "53000.0": -0.6802133594410816,
+   "55000.0": -0.5095925714089801,
+   "57000.0": -0.6724145073802078
+  }
+ },
+ "bins_minus_soss": {
+  "CRDS, groups cut (wasp39_truncation.py)": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": 1322.9767588133927,
+    "rms": 308.6318053336956
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": 1044.2928752075231,
+    "rms": 137.35596400749463
+   }
+  },
+  "CRDS, all groups": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": -4070.8570087403696,
+    "rms": 2804.376611297532
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": 643.6669521083516,
+    "rms": 1046.120219195072
+   }
+  },
+  "GP non-linearity + GP charge migration + overflow": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": 1671.1251644816857,
+    "rms": 5549.016907966081
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": 1907.4112333541484,
+    "rms": 2952.5647445640975
+   }
+  },
+  "GP non-linearity + GP charge migration, no overflow": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": 1132.1356706495228,
+    "rms": 3846.689333912466
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": 1088.2600010125834,
+    "rms": 349.36641671394113
+   }
+  },
+  "GP non-linearity + overflow, no charge migration": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": -5969.622455781648,
+    "rms": 16623.30352313415
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": 3605.4111248421236,
+    "rms": 16002.050853305524
+   }
+  },
+  "GP non-linearity, no charge migration or overflow": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": 11853.559751938257,
+    "rms": 23781.745296151716
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": -315.4679355791064,
+    "rms": 3579.489218652272
+   }
+  },
+  "shared non-linearity + kappa_o(c) polynomial": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": 15616.618000711484,
+    "rms": 5264.595339040516
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": 614.6596450392091,
+    "rms": 1933.1749399030823
+   }
+  },
+  "shared non-linearity + kappa_o(c) polynomial + overflow": {
+   "0.86-1.7": {
+    "n": 21,
+    "mean": 1680.0333835922734,
+    "rms": 12681.427538450656
+   },
+   "1.7-2.06": {
+    "n": 9,
+    "mean": 2573.155031280142,
+    "rms": 3152.0886123372584
+   }
+  }
+ }
+}

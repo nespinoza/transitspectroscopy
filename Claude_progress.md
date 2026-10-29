@@ -1279,3 +1279,17 @@ migration (all 8 neighbours) with coefficients a GP over position and charge lev
   a2 + kappa(c) (75; 34). Bins rms: GP + GP 491, GP no migration 325, shared + kappa(c) 208,
   CRDS cut 309. Ramp chi2 and depth scatter do not rank the models alike.
   Figures results/prism_gp_charge_{all,kept}_maps.png.
+
+User: add the overflow term (all groups) and re-run.
+- [x] wasp39_gp_charge_model.py: overflow g_(off, l): a fraction s(x) (piecewise linear in counts,
+  knots 45-57 kDN) of the arriving charge (lambda of the previous pass; CRDS group 0 first)
+  leaves a pixel for offsets up to 5 rows x 10 columns, s = sum_off g (linear, conserving;
+  prior std 1). Exchange back on CRDS rates. Knots option (5th argument).
+- Pass 1 (knots 45-57): held-out 18154 (no overflow, same hyperparameters: 34920); seg4 from
+  seg1 cut pixels 2771 (8592); bins - SOSS rms 7973 / 4073 ppm (no overflow 5150 / 343;
+  CRDS cut 309 / 137). Fitted s: 45k -0.02, 50k 0.11, 53k 0.27, 55k 0.32, 57k 0.17 (not -> 1).
+  Passes 2-3: in-sample better (seg1 fit 758), held-out 25557-27204, s turns negative, depths
+  5549 / 2953. Knots 53-57 only: held-out 25384, bins 7815 / 2127; s -0.03, 0.02, -0.21.
+  Overflow without migration: s 0.30-0.71 (rises toward 1 but fits far worse).
+  5-group pixels reach at most 43.3 kDN out of transit, so the 45 kDN knot does not touch
+  them: the 1.70-2.06 um degradation is not that knot.

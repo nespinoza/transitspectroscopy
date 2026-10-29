@@ -9,16 +9,20 @@ are its photon charge lambda_p plus what it exchanges with its 8 neighbours q,
 
     Q_pk - Q_p(k-1) = lambda_p + sum_q kappa_o(mid_pq, c_pq,k) m_pq,k (Qbar_q,k - Qbar_p,k)/S,
 
-o the orientation (row neighbours: h, column: v, diagonal: d), mid_pq the pair's midpoint,
-c_pq,k = (Qbar_p,k + Qbar_q,k)/2/S its charge, m_pq = (r_p + r_q)/2 (first-pass CRDS charges
-and rates, S = 1e4 DN). kappa_pq = kappa_qp: the exchange conserves charge.
+plus the overflow (below); o the orientation (row neighbours: h, column: v, diagonal: d),
+mid_pq the pair's midpoint, c_pq,k = (Qbar_p,k + Qbar_q,k)/2/S its charge,
+m_pq = (r_p + r_q)/2 (first-pass CRDS charges and rates, S = 1e4 DN). kappa_pq = kappa_qp: the exchange conserves charge.
 
     a_j(p)       = A_j + GP over (row, column),
     kappa_o(p, c) = sum_{n<=2} B_o,n c^n + GP over (row, column, charge),
 
-with squared-exponential kernels in the Hilbert-space approximation (Solin & Sarkka 2020:
-sines on a padded box, weights with the kernel's spectral density as prior variance). The
-model is linear in (A, B, GP weights, lambda); lambda_p is profiled out per pixel; the design
+and the overflow: near full well a fraction s(x) of the photon charge arriving in a pixel
+(lambda of the previous pass; CRDS group 0 in the first) leaves it for the pixels within
+SPILL_ROWS x SPILL_COLUMNS, g_(off, l) per offset and knot l of the piecewise-linear s(x) in
+counts, s = sum_off g: what one pixel loses the others gain (linear, conserving; prior std
+SPILL_PRIOR). GPs: squared-exponential kernels in the Hilbert-space approximation (Solin &
+Sarkka 2020: sines on a padded box, weights with the kernel's spectral density as prior
+variance). The model is linear in (A, B, GP weights, lambda); lambda_p is profiled out per pixel; the design
 and its normal matrix do not depend on the hyperparameters (they scale the prior only).
 
 Hyperparameters: coordinate search on the prediction of held-out pixels (one in five, out of
@@ -27,9 +31,10 @@ refitted). Then: fit segment 1, predict segment 4; fit all out of transit, lambd
 -> per-bin depths of the column sums (rows 10-20) minus SOSS (wasp39_charge_sharing_bins.py).
 Data: median ramps of wasp39_joint_fit.py's cube (mean and joint fits agreed there).
   python wasp39_gp_charge_model.py <cube.npy> <out prefix> [passes (3)] [all|kept groups]
-writes <out prefix>_pass<n>.{json,npz}. Passes after the first drive the exchange with the
-photon rates lambda of the previous pass instead of the CRDS rates (a full pixel keeps ~none
-of the charge arriving); 'kept' fits only the groups of wasp39_truncation.py (comparison).
+      [overflow knots, DN, comma separated]
+writes <out prefix>_pass<n>.{json,npz}. Passes after the first drive the overflow with the
+photon rates lambda of the previous pass; 'kept' fits only the groups of wasp39_truncation.py
+(comparison).
 """
 import sys, json, time
 from pathlib import Path
@@ -60,6 +65,13 @@ ORIENTATIONS = ('h', 'v', 'd')
 # Hilbert-space boxes (centre, half width, number of sines): rows, columns, charge / S.
 ROW_BOX, COL_BOX_A, COL_BOX_K, CHARGE_BOX = (6., 8.5, 16), (82.5, 95., 24), (82.5, 95., 12), \
     (3.25, 4., 8)
+# Overflow: fraction of the arriving charge leaving a pixel, piecewise linear in its counts
+# (knots, DN; 1 at the last knot and above), spread over offsets up to SPILL_ROWS/COLUMNS.
+KNOTS = np.array([float(k) for k in sys.argv[5].split(',')] if len(sys.argv) > 5
+                 else [45e3, 50e3, 53e3, 55e3, 57e3])
+SPILL_ROWS, SPILL_COLUMNS, SPILL_PRIOR = 5, 10, 1.
+SPILL = [(dy, dx) for dy in range(-SPILL_ROWS, SPILL_ROWS + 1)
+         for dx in range(-SPILL_COLUMNS, SPILL_COLUMNS + 1) if (dy, dx) != (0, 0)]
 
 
 def median_ramp(index):
@@ -109,7 +121,9 @@ for i, j in enumerate((2, 3, 4)):
     BLOCKS[f'a{j}'] = slice(N_FIXED + i*N_A, N_FIXED + (i + 1)*N_A)
 for i, o in enumerate(ORIENTATIONS):
     BLOCKS[f'kappa {o}'] = slice(N_FIXED + 3*N_A + i*N_K, N_FIXED + 3*N_A + (i + 1)*N_K)
-N_PAR = N_FIXED + 3*N_A + 3*N_K
+N_O = len(SPILL)*len(KNOTS)
+BLOCKS['overflow'] = slice(N_FIXED + 3*N_A + 3*N_K, N_FIXED + 3*N_A + 3*N_K + N_O)
+N_PAR = N_FIXED + 3*N_A + 3*N_K + N_O
 FIXED_NAMES = [f'A{j}' for j in (2, 3, 4)] + [f'B {o} c^{n}' for o in ORIENTATIONS
                                               for n in range(3)]
 
@@ -125,8 +139,6 @@ def build(state):
     reference = np.maximum(np.abs(rate), np.abs(rate[:1]))  # floor: not ~0 once full
     w = 1/pick((2*READ**2 + np.maximum(rate, 0)/GAIN)/len(SAMPLES[state])
                + (FLOOR*reference)**2)
-    if state in RATES:  # the charge arriving, not what the (full) pixel keeps
-        rate = np.broadcast_to(RATES[state], rate.shape)
     A = np.zeros((n_eq, N_PAR))
     phi_p = position_basis(eq_r, eq_c, COL_BOX_A)
     for i, j in enumerate((2, 3, 4)):
@@ -144,7 +156,27 @@ def build(state):
         psi, _ = sines(c, CHARGE_BOX)
         A[:, BLOCKS[f'kappa {ORIENTATIONS[o]}']] += (exchange[:, None, None]*phi[:, :, None]
                                                      * psi[:, None, :]).reshape(n_eq, -1)
+    # Overflow: g_(off, l) moves lambda_q B_l(xbar_q) from q to q + off (q loses it).
+    arriving = RATES.get(state, q[0])          # photon charge per group (first: from reset)
+    hats = overflow_basis((xz[1:] + xz[:-1])/2)
+    leaving = np.pad(arriving[None, :, :, None]*hats, ((0, 0), (SPILL_ROWS, SPILL_ROWS),
+                                                         (SPILL_COLUMNS, SPILL_COLUMNS),
+                                                         (0, 0)))
+    own = leaving[eq_k, eq_r + SPILL_ROWS, eq_c + SPILL_COLUMNS]
+    base = BLOCKS['overflow'].start
+    for i, (dy, dx) in enumerate(SPILL):
+        source = leaving[eq_k, eq_r - dy + SPILL_ROWS, eq_c - dx + SPILL_COLUMNS]
+        A[:, base + i*len(KNOTS):base + (i + 1)*len(KNOTS)] = source - own
     return A, y, w
+
+
+def overflow_basis(x):
+    """Piecewise-linear hats on KNOTS (0 below the first, the last one 1 above it)."""
+    out = np.stack([np.interp(x, KNOTS, np.eye(len(KNOTS))[l]) for l in range(len(KNOTS))],
+                   -1)
+    out[..., -1] = np.where(x >= KNOTS[-1], 1., out[..., -1])
+    out[..., 0] = np.where(x < KNOTS[0], 0., out[..., 0])
+    return out
 
 
 def profiled(A, y, w):
@@ -172,6 +204,8 @@ def spectral_scale(h):
         -0.5*((lr*wr[:, None, None])**2 + (lc*wc[None, :, None])**2 + (lq*wq[None, None])**2))
     for o in ORIENTATIONS:
         scale[BLOCKS[f'kappa {o}']] = np.sqrt(s.ravel())
+    if h.get('no overflow'):
+        scale[BLOCKS['overflow']] = 0.
     if h.get('no kappa'):
         scale[3:N_FIXED] = 0.
         for o in ORIENTATIONS:
@@ -183,6 +217,7 @@ def solve(normal, vector, h):
     scale = spectral_scale(h)
     precision = np.ones(N_PAR)
     precision[:N_FIXED] = 1e-10
+    precision[BLOCKS['overflow']] = 1/SPILL_PRIOR**2
     matrix = scale[:, None]*normal*scale[None, :] + np.diag(precision)
     z = cho_solve(cho_factor(matrix), scale*vector)
     return scale*z
@@ -212,7 +247,8 @@ def fields(theta):
 
 CHARGES = (0.1, 0.5, 1., 2., 3., 4., 5., 5.5)
 PASSES = int(sys.argv[3]) if len(sys.argv) > 3 else 3
-RATES = {}  # per state: photon rate per pixel driving the exchange (absent: CRDS rates)
+RATES = {}  # per state: photon charge per group per pixel for the overflow (absent: CRDS q0)
+MAIN = 'GP non-linearity + GP charge migration + overflow'
 print(f'{n_eq} equations (groups: {GROUPS}), {n_pix} pixels, {N_PAR} parameters; '
       f'TOP {TOP:.0f}', flush=True)
 
@@ -268,12 +304,17 @@ def run_pass(n_pass):
     results['search'] = search
 
     # 2. Models compared (held-out pixels, fit of segment 1, segment 4 predicted).
-    MODELS = {'GP non-linearity + GP charge migration': h,
-              'GP non-linearity, no charge migration': dict(h, **{'no kappa': True}),
+    MODELS = {MAIN: h,
+              'GP non-linearity + GP charge migration, no overflow':
+                  dict(h, **{'no overflow': True}),
+              'GP non-linearity + overflow, no charge migration': dict(h, **{'no kappa': True}),
+              'GP non-linearity, no charge migration or overflow':
+                  dict(h, **{'no kappa': True, 'no overflow': True}),
               'shared non-linearity + kappa_o(c) polynomial':
-                  dict(h, **{'a2 sigma': 0., 'a3 sigma': 0., 'a4 sigma': 0., 'k sigma': 0.}),
-              'shared non-linearity, no charge migration':
-                  dict(h, **{'a2 sigma': 0., 'a3 sigma': 0., 'a4 sigma': 0., 'no kappa': True})}
+                  dict(h, **{'a2 sigma': 0., 'a3 sigma': 0., 'a4 sigma': 0., 'k sigma': 0.,
+                             'no overflow': True}),
+              'shared non-linearity + kappa_o(c) polynomial + overflow':
+                  dict(h, **{'a2 sigma': 0., 'a3 sigma': 0., 'a4 sigma': 0., 'k sigma': 0.})}
     A4, y4, w4 = build('seg4')
     k_pix = np.bincount(eq_local)
     region = {'kept 5': kept.ravel()[pixels] == 5,
@@ -288,7 +329,7 @@ def run_pass(n_pass):
                                           for k, m in region.items()}
         out['seg4_from_seg1_chi2_dof']['all'] = float(chi2.sum()/np.sum(k_pix - 1))
         results[name] = out
-        if name == 'GP non-linearity + GP charge migration':
+        if name == MAIN:
             lambdas['seg1'] = chi2_by_pixel(A1, y1, w1, theta)[1]
             lambdas['seg4'] = chi2_by_pixel(A4, y4, w4, theta)[1]
         print(f'{name:48s} held-out {out["held_out_chi2_dof"]:9.1f}; fit seg1 '
@@ -360,6 +401,13 @@ def run_pass(n_pass):
         depths[name] = bins(li, lo)
         results[name]['fit_out_chi2_dof'] = float(chi2.sum()/np.sum(k_pix - 1))
         results[name]['fixed_out'] = dict(zip(FIXED_NAMES, theta[:N_FIXED].tolist()))
+        g = theta[BLOCKS['overflow']].reshape(len(SPILL), len(KNOTS))
+        results[name]['overflow_leaving_fraction'] = dict(zip(KNOTS.tolist(),
+                                                              g.sum(0).tolist()))
+        kernel = np.zeros((2*SPILL_ROWS + 1, 2*SPILL_COLUMNS + 1, len(KNOTS)))
+        for (dy, dx), v in zip(SPILL, g):
+            kernel[dy + SPILL_ROWS, dx + SPILL_COLUMNS] = v
+        arrays[f'{name.replace(" ", "_")}|overflow_kernel'] = kernel
         tag = name.replace(' ', '_')
         arrays[f'{tag}|lambda_in_columns'], arrays[f'{tag}|lambda_out_columns'] = li, lo
         full = np.full((ngroups, nrows, ncols), np.nan)
@@ -367,7 +415,7 @@ def run_pass(n_pass):
         arrays[f'{tag}|normalised_residuals'] = full
         for k, v in fields(theta).items():
             arrays[f'{tag}|{k}'] = v
-        if name == 'GP non-linearity + GP charge migration':
+        if name == MAIN:
             lambdas['out'], lambdas['in'] = lam_out, lam_in
     results['bins_minus_soss'] = depths
     print('\nper 0.04 um bin, depth - SOSS (ppm): mean, rms')
@@ -376,7 +424,10 @@ def run_pass(n_pass):
                                            for k, v in d.items()))
     for name in MODELS:
         print(f'{name}: fit all out of transit chi2/dof {results[name]["fit_out_chi2_dof"]:.1f}; '
-              + ', '.join(f'{k} {v:.4f}' for k, v in results[name]['fixed_out'].items()))
+              + ', '.join(f'{k} {v:.4f}' for k, v in results[name]['fixed_out'].items())
+              + '; leaving fraction at knots (kDN) '
+              + ', '.join(f'{k/1e3:.0f}: {v:.3f}'
+                          for k, v in results[name]['overflow_leaving_fraction'].items()))
     with open(prefix + f'_pass{n_pass}.json', 'w') as f:
         json.dump(results, f, indent=1, default=float)
     np.savez_compressed(prefix + f'_pass{n_pass}.npz', **arrays)
