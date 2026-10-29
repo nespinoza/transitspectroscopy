@@ -4,13 +4,14 @@ For each dataset (compact ramps of prism_reduce_ramps.py), the median ramp over 
 (transit included: it moves the rate by < 2%), increments d_k = x_k - x_(k-1) (x_(-1) = 0: group 0
 counted from the reset) and mid charges Q_k = (x_k + x_(k-1))/2. Each pixel's linear rate in a
 dataset is r_ref(p) R_d(column): r_ref the mean of increments 1..REF_GROUPS of the faintest
-dataset (Kepler-51, < 6 kDN; increment 0, from the superbias, has bias residuals of ~10-90 DN), R_d the ratio of the column sums (rows SUM_ROWS) of the
-first increments per column, running median over SMOOTH columns (sums: insensitive to sub-pixel trace shifts and to
-charge moved between rows; bad pixels, flagged in any CRDS mask or with the reference's
-increment 0 more than HOT_DN off increment 1 (hot, e.g. row 14 column 125), left out of sums
-and figure; each first increment divided by 1 + CLASSICAL Q, the slope of
-row 15 of Kepler-51, before summing). The trace centroid per dataset (first increments,
-SUM_ROWS, FIT_COLS) is printed: shifts change the split of the linear rate between rows.
+dataset (Kepler-51, < 6 kDN; increment 0, from the superbias, has bias residuals of ~10-90 DN),
+R_d the ratio of the column sums (rows SUM_ROWS) of the first increments per column, running
+median over SMOOTH columns (sums: insensitive to sub-pixel trace shifts and to charge moved
+between rows). Bad pixels (flagged in any CRDS mask, or the reference's increment 0 more than
+HOT_DN off increment 1: hot, e.g. row 14 column 125) are left out of sums and figure; each
+first increment is divided by 1 + CLASSICAL Q (the slope of row 15 of Kepler-51) before
+summing. The trace centroid per dataset (first increments, SUM_ROWS, FIT_COLS) is printed:
+shifts change the split of the linear rate between rows.
 If the response depended on accumulated charge only, the gains d_k / r(p) of a pixel would fall
 on one curve against Q_k for all datasets, whatever the rate. The last panel is the same
 for column sums (rows SUM_ROWS, good pixels) against the row-15 mid charge of the column: it
