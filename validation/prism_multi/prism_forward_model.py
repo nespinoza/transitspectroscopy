@@ -18,8 +18,10 @@ group as needed for the brightest pixel to gain at most STEP_DN per step:
   kappa_o1 c >= 0 (charge goes from the brighter pixel of a pair to the dimmer one; negative
   values are anti-diffusion, unstable), c the mean charge of the pair / S, m_pq the mean
   photocurrent of the pair.
-- read-out: x = R_p(Q) + b_dp, R_p(Q) = Q (1 + a1_p u + a2_p u^2 + a3 u^3), u = Q/U (a3 shared),
-  b the bias residual of the superbias (per pixel and dataset).
+- read-out: x = R_p(Q) + b_dp, R_p(Q) = Q (1 + a1_p u + a2_p u^2 + a3_p u^3), u = Q/U, b the
+  bias residual of the superbias (per pixel and dataset).
+- first read: group 0 lasts (1 + tau_d) group times after the reset (tau per exposure; in and
+  out of transit share WASP-39 b's).
 - lambda_dp per pixel and dataset (group time units). WASP-39 b in transit: lambda_out (1 -
   delta_bin), delta per 0.04 um bin (column wavelengths of the PRISM extraction), so that both
   states share every detector parameter and the depths are parameters of the model.
@@ -30,13 +32,14 @@ FLOOR of the model increment and ABS_FLOOR DN (bias, 1/f and
 background residuals are not modelled below ~1 DN; medians of ~10^4 integrations reach
 0.1 DN). Pixels outside 'use' (ring, CRDS-flagged and hot pixels and their neighbours) keep
 their initial parameters and are not in the
-likelihood. Initial values: CRDS linearity (a1, a2, F), largest linearised increment below
-full well (lambda).
+likelihood. Initial values: CRDS linearity (a1, a2, F), first clean linearised increment (lambda),
+kappa 0.001.
 Steps: MAP (L-BFGS on the unconstrained potential), then NUTS from the MAP (diagonal mass
 matrix). FLOOR is fixed: fitted per dataset, it grows to 3-15% of the increments and buys chi2
 instead of a better fit (the depths are then unconstrained).
-  python prism_forward_model.py <ramps dir> <out prefix> [map steps (4000)] [warmup (300)]
-      [samples (300)]
+Comparison: CRDS linearity with the groups kept by wasp39_truncation.py, same columns.
+  python prism_forward_model.py <ramps dir> <out prefix> [map steps (2000)] [warmup (300)]
+      [samples (300)] [first column] [last column + 1]   (subarray columns; default all)
 """
 import sys, json, time
 from pathlib import Path
@@ -73,10 +76,8 @@ def shift(a, dy, dx):
     return padded[p - dy:p - dy + nr, p - dx:p - dx + nc]
 
 
-def simulate(lam, a1, a2, a3, full, width, kappa, c, n_groups, n_sub):
+def simulate(lam, a1, a2, a3, full, width, kappa, c, n_groups, n_sub, tau):
     """Recorded counts (without bias) at the end of each group, (groups, rows, columns)."""
-    dt = 1.0/n_sub
-
     def rate(q):
         s = jnp.clip(1 - (full - q)/width, 0., 1.)
         incoming = sum(c[i]*shift(lam*s, dy, dx) for i, (dy, dx) in enumerate(SPILL))
@@ -87,21 +88,28 @@ def simulate(lam, a1, a2, a3, full, width, kappa, c, n_groups, n_sub):
             dq = dq + (kappa[o, 0] + kappa[o, 1]*charge)*(lam + lam_n)/2*(q_n - q)/S
         return dq
 
-    def step(q, _):
-        q_mid = q + 0.5*dt*rate(q)                         # midpoint (RK2)
-        return q + dt*rate(q_mid), None
+    def group(q, dt):
+        def step(q, _):
+            q_mid = q + 0.5*dt*rate(q)                     # midpoint (RK2)
+            return q + dt*rate(q_mid), None
 
-    def group(q, _):
         q, _ = jax.lax.scan(step, q, None, length=n_sub)
         u = q/U
         return q, q*(1 + a1*u + a2*u**2 + a3*u**3)
 
-    _, x = jax.lax.scan(group, jnp.zeros_like(lam), None, length=n_groups)
+    dts = jnp.full(n_groups, 1.0/n_sub).at[0].set((1 + tau)/n_sub)
+    _, x = jax.lax.scan(group, jnp.zeros_like(lam), dts)
     return x
 
 
-def prepare(directory):
+def prepare(directory, col_range=None):
     ramps, counts, bad = load(directory)
+    c0 = COLS[0] - 1
+    if col_range is not None:                      # crop, keeping one ring column each side
+        j0, j1 = col_range[0] - 1 - c0, col_range[1] + 1 - c0
+        ramps = {t: x[:, :, j0:j1] for t, x in ramps.items()}
+        bad = bad[:, j0:j1]
+        c0 = col_range[0] - 1
     nr, nc = ramps['kepler51'].shape[1:]
     plateaus = []
     for t in ('wasp39', 'hats72', 'ph2'):
@@ -119,9 +127,17 @@ def prepare(directory):
             near_bad |= np.roll(np.roll(bad, dy, 0), dx, 1)
     use = interior & ~near_bad
     lin = fits.getdata(CRDS/'jwst_nirspec_linearity_0024.fits', 'COEFFS').astype(float)
-    r0, c0 = ROWS[0] - 1, COLS[0] - 1
+    r0 = ROWS[0] - 1
     lin = lin[:, 64 + r0:64 + r0 + nr, 1024 + c0:1024 + c0 + nc]
     crds = lambda x: sum(lin[k]*x**k for k in range(1, len(lin)))     # crds(0) = 0 (no c0)
+    # group cut (CRDS, groups kept by wasp39_truncation.py, zero fixed), for comparison
+    kept = np.load(RUNS/'prism/trunc_groups.npy')[r0:r0 + nr, c0:c0 + nc].astype(int)
+    lam_cut = {}
+    for state in ('wasp39_in', 'wasp39_out'):
+        q = crds(ramps[state])
+        t = np.arange(1, q.shape[0] + 1)[:, None, None]
+        k_used = t <= np.maximum(kept, 1)[None]
+        lam_cut[state] = (np.where(k_used, q*t, 0).sum(0)/np.where(k_used, t**2, 0).sum(0))
     # read-out from CRDS: x/Q - 1 = a1 u + a2 u^2 over 0-50 kDN (least squares per pixel)
     grid = np.linspace(2e3, 5e4, 25)[:, None, None]
     q = crds(np.broadcast_to(grid, (25, nr, nc)))
@@ -137,10 +153,9 @@ def prepare(directory):
     for t in RATES:
         x = ramps[t]
         inc = np.diff(np.concatenate([np.zeros((1, nr, nc)), crds(x)]), axis=0)
-        below = x < full_rec - 1000
-        below[0] = below[0] & ~below[1:].any(0)             # increment 0 only if alone
-        lam[t] = np.nanmedian(np.where(below, inc, np.nan), axis=0)
-        lam[t] = np.where(np.isfinite(lam[t]), lam[t], inc[0])
+        # first clean increment: 1 (no bias residual) while low, else 0 (bias << rate); later
+        # ones are inflated by blooming next to full pixels or lowered by non-linearity
+        lam[t] = np.where(x[1] < 25e3, inc[1], inc[0])
     data = {}
     for t in DATASETS:
         x = ramps[t]
@@ -156,7 +171,7 @@ def prepare(directory):
     edges = np.round(np.arange(0.60, 2.0801, 0.04), 2)
     column_bin = np.where(np.isfinite(wl), np.clip(np.floor((wl - 0.60)/0.04 + 1e-9), 0,
                                                     len(edges) - 1), len(edges)).astype(int)
-    return dict(ramps=ramps, counts=counts, use=use, a1=a1, a2=a2, full=full,
+    return dict(ramps=ramps, counts=counts, use=use, a1=a1, a2=a2, full=full, lam_cut=lam_cut,
                 full_rec=full_rec, lam=lam, data=data, wl=wl, edges=edges,
                 column_bin=column_bin, r0=r0, c0=c0, shape=(nr, nc))
 
@@ -190,7 +205,10 @@ def build_model(P):
         ef = numpyro.sample('e_full', dist.Normal(0, 1).expand([n_use]))
         a1 = put(a1_0, a1_0.ravel()[idx] + SIGMA_A*e1)
         a2 = put(a2_0, a2_0.ravel()[idx] + SIGMA_A*e2)
-        a3 = numpyro.sample('a3', dist.Normal(0, 0.5))
+        e3 = numpyro.sample('e_a3', dist.Normal(0, 1).expand([n_use]))
+        a3 = put(jnp.zeros(shape), SIGMA_A*e3)
+        tau = numpyro.sample('tau', dist.TruncatedNormal(0., 0.1, low=-0.5, high=0.5)
+                             .expand([len(RATES)]))
         full = put(full0, full0.ravel()[idx] + 3000.*ef)
         width = numpyro.sample('width', dist.LogNormal(np.log(1500.), 1.0))
         kappa = numpyro.sample('kappa', dist.HalfNormal(0.3).expand([3, 2]))
@@ -205,7 +223,8 @@ def build_model(P):
         lam['wasp39_in'] = lam['wasp39_out']*(1 - delta[column_bin])[None, :]
         for t in DATASETS:
             d, var = obs[t]
-            x = simulate(lam[t], a1, a2, a3, full, width, kappa, c, d.shape[0], n_sub[t])
+            x = simulate(lam[t], a1, a2, a3, full, width, kappa, c, d.shape[0], n_sub[t],
+                         tau[RATES.index('wasp39_out' if t == 'wasp39_in' else t)])
             bias = numpyro.sample(f'e_bias_{t}', dist.Normal(0, 1).expand([n_use]))
             bias = put(jnp.zeros(shape), 60.*bias)
             model_d = jnp.diff(jnp.concatenate([jnp.zeros((1,) + shape), x]), axis=0)
@@ -223,14 +242,31 @@ def build_model(P):
     return model, n_use
 
 
-def depth_bins(delta, edges, soss_depth):
-    out = {}
-    for lo_b, hi_b in ((0.86, 1.70), (1.70, 2.06)):
-        diffs = [1e6*(delta[i] - soss_depth[e]) for i, e in enumerate(edges)
-                 if lo_b - 1e-9 <= e < hi_b - 1e-9 and np.isfinite(soss_depth.get(e, np.nan))]
-        d = np.array(diffs)
-        out[f'{lo_b}-{hi_b}'] = dict(n=len(d), mean=float(d.mean()), rms=float(d.std()))
-    return out
+def depth_bins(delta, P, soss_depth, delta_std=None):
+    """Per bin with columns in the region: the model depth, the group cut's (column sums,
+    rows 10-20), SOSS; and the rms of model - SOSS and cut - SOSS over those bins."""
+    rows = slice(10 - P['r0'], 21 - P['r0'])
+    li, lo = P['lam_cut']['wasp39_in'], P['lam_cut']['wasp39_out']
+    table, model_diff, cut_diff = [], [], []
+    for i, e in enumerate(P['edges']):
+        cols = P['column_bin'][1:-1] == i                  # region columns (no ring)
+        if not cols.any():
+            continue
+        m = np.r_[False, cols, False]
+        cut = 1 - li[rows][:, m].sum()/lo[rows][:, m].sum()
+        soss = soss_depth.get(e, np.nan)
+        row = dict(bin=float(e), columns=int(cols.sum()), model=1e6*float(delta[i]),
+                   cut=1e6*float(cut), soss=1e6*float(soss))
+        if delta_std is not None:
+            row['model_std'] = 1e6*float(delta_std[i])
+        table.append(row)
+        if np.isfinite(soss):
+            model_diff.append(row['model'] - row['soss'])
+            cut_diff.append(row['cut'] - row['soss'])
+    return dict(table=table, model_minus_soss_rms=float(np.std(model_diff)),
+                model_minus_soss_mean=float(np.mean(model_diff)),
+                cut_minus_soss_rms=float(np.std(cut_diff)),
+                cut_minus_soss_mean=float(np.mean(cut_diff)))
 
 
 def main():
@@ -238,8 +274,9 @@ def main():
     map_steps = int(sys.argv[3]) if len(sys.argv) > 3 else 2000
     warmup = int(sys.argv[4]) if len(sys.argv) > 4 else 300
     samples = int(sys.argv[5]) if len(sys.argv) > 5 else 300
+    col_range = (int(sys.argv[6]), int(sys.argv[7])) if len(sys.argv) > 7 else None
     t0 = time.time()
-    P = prepare(directory)
+    P = prepare(directory, col_range)
     model, n_use = build_model(P)
     soss = {o: np.load(RUNS/f'soss/spectrum_self_ld_order{o}.npz') for o in (1, 2)}
     soss_depth = {round(e, 2): d for o in (2, 1) for e, d in zip(soss[o]['edges'][:-1],
@@ -251,19 +288,25 @@ def main():
                                  ABS_FLOOR=ABS_FLOOR, SPILL=SPILL, map_steps=map_steps,
                                  warmup=warmup, samples=samples), n_obs=n_obs)
 
-    def summary(values, label):
+    def summary(values, label, delta_std=None):
         chi2 = {t: float(values[f'chi2_{t}'])/n_obs[t] for t in DATASETS}
         delta = np.asarray(values['delta'])
         entry = dict(chi2_per_obs=chi2, eta=float(values['eta']),
-                     c=np.asarray(values['c']).tolist(), kappa=np.asarray(values['kappa']).tolist(),
-                     width=float(values['width']), a3=float(values['a3']),
-                     delta=delta.tolist(), bins_minus_soss=depth_bins(delta, P['edges'],
-                                                                      soss_depth))
+                     c=np.asarray(values['c']).tolist(),
+                     kappa=np.asarray(values['kappa']).tolist(), width=float(values['width']),
+                     tau=np.asarray(values['tau']).tolist(),
+                     depths=depth_bins(delta, P, soss_depth, delta_std))
+        dep = entry['depths']
         print(f'{label}: chi2/obs ' + ', '.join(f'{t} {v:.2f}' for t, v in chi2.items())
-              + f"; eta {entry['eta']:.3f}; width {entry['width']:.0f}; bins - SOSS "
-              + ', '.join(f"{k} rms {v['rms']:.0f} mean {v['mean']:.0f}"
-                          for k, v in entry['bins_minus_soss'].items())
-              + f'; {time.time() - t0:.0f} s', flush=True)
+              + f"; eta {entry['eta']:.3f}; width {entry['width']:.0f}; tau "
+              + str(np.round(entry['tau'], 3).tolist())
+              + f"; model - SOSS rms {dep['model_minus_soss_rms']:.0f} (mean "
+              f"{dep['model_minus_soss_mean']:.0f}), cut - SOSS rms "
+              f"{dep['cut_minus_soss_rms']:.0f} (mean {dep['cut_minus_soss_mean']:.0f}); "
+              f'{time.time() - t0:.0f} s', flush=True)
+        for row in dep['table']:
+            print('   ', {k: round(v) if k not in ('bin',) else v for k, v in row.items()},
+                  flush=True)
         return entry
 
     # MAP: L-BFGS on the unconstrained potential; floors fixed, then free
@@ -273,7 +316,8 @@ def main():
         flat, unravel = jax.flatten_util.ravel_pytree(info.param_info.z)
         fn = lambda f: info.potential_fn(unravel(f))
         value_and_grad = jax.value_and_grad(fn)
-        solver = optax.lbfgs()
+        solver = optax.lbfgs(linesearch=optax.scale_by_zoom_linesearch(
+            max_linesearch_steps=8))
         opt_state = solver.init(flat)
 
         @jax.jit
@@ -290,10 +334,13 @@ def main():
                       f'posterior {float(value):.10g}; {time.time() - t0:.0f} s', flush=True)
         return constrain_fn(model, (), dict(free_floor=free_floor), unravel(flat))
 
-    start = {'kappa': jnp.full((3, 2), 0.01), 'eta': 0.3, 'share': jnp.full(len(SPILL),
-                                                                          1/len(SPILL)),
-             'width': 1500., 'a3': 0., 'delta': jnp.full(len(P['edges']) + 1, 0.02)}
-    start.update({k: jnp.zeros(n_use) for k in ['e_a1', 'e_a2', 'e_full']
+    share0 = np.array([0.25 if (abs(dy), dx) == (1, 0) else 0.1 if abs(dy) == 1 else 0.1/14
+                       for dy, dx in SPILL])             # mostly the rows above and below
+    start = {'kappa': jnp.full((3, 2), 0.001), 'eta': 0.6, 'share': jnp.asarray(share0
+                                                                               / share0.sum()),
+             'width': 1500., 'tau': jnp.zeros(len(RATES)),
+             'delta': jnp.full(len(P['edges']) + 1, 0.02)}
+    start.update({k: jnp.zeros(n_use) for k in ['e_a1', 'e_a2', 'e_a3', 'e_full']
                   + [f'e_lam_{t}' for t in RATES] + [f'e_bias_{t}' for t in DATASETS]})
     map_values = lbfgs(False, init_to_value(values=start), map_steps)
     predictive = numpyro.infer.Predictive(model, posterior_samples={k: v[None] for k, v
@@ -315,11 +362,11 @@ def main():
     delta = np.asarray(post['delta'])
     mean = {k: np.mean(np.asarray(v), axis=0) for k, v in post.items()}
     mean['c'] = mean['eta']*mean['share']
-    results['nuts'] = summary(mean, 'NUTS posterior mean')
+    results['nuts'] = summary(mean, 'NUTS posterior mean', delta.std(0))
     results['nuts']['delta_std'] = delta.std(0).tolist()
     results['nuts']['num_steps_mean'] = float(np.mean(extra['num_steps']))
     results['nuts']['divergences'] = int(np.sum(extra['diverging']))
-    keep = ('delta', 'eta', 'share', 'kappa', 'width', 'a3')
+    keep = ('delta', 'eta', 'share', 'kappa', 'width', 'tau')
     np.savez_compressed(f'{prefix}_nuts.npz', **{k: np.asarray(post[k]) for k in keep})
     json.dump(results, open(f'{prefix}.json', 'w'), indent=1)
     print(f'saved {prefix}; {time.time() - t0:.0f} s', flush=True)

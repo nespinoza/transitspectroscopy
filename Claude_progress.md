@@ -1379,3 +1379,12 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   in rows 13/14/16 and in group 0 (bright datasets); Kepler-51 bright pixels 4% off late.
   Fixed on the way: CRDS c0 offset (crds(0) != 0) had biased the start by ~80 DN/group.
   NUTS not run: no point sampling a model that does not fit.
+- [~] Same, columns 100-112 only (bins 1.08-1.28 um), per-pixel cubic read-out, first-read
+  offset tau per exposure (|tau| < 0.5), starting rates from the first clean increment (the
+  median of later ones is inflated by blooming next to full pixels: 14.8k vs 3.8k DN/group in
+  row 16), kappa 0.001, blooming shares started on rows +-1. Gradient ~70 ms for all six
+  datasets; the cost is the sequential sub-steps, not the region size (whole region ~ same).
+  MAP 1500 steps: chi2/obs Kepler-51 49, TOI-3714 121, PH2 590, HATS-72 2689, WASP-39 out/in
+  869/708; eta 0.92 (model-free: about half), tau -0.07..0.04. Depths 14-28k ppm per bin vs
+  SOSS ~21k: model - SOSS rms 4314 ppm; CRDS + group cut on the same columns 140 ppm.
+  NUTS not run.
