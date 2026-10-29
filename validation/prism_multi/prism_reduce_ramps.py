@@ -80,7 +80,8 @@ def main():
     mid_time = np.array([np.mean(mid[(number > i) & (number <= i + block)]) for i in first_int])
     keys = ('TARGPROP', 'DATE-OBS', 'PROGRAM', 'OBSERVTN', 'NGROUPS', 'NINTS', 'TGROUP',
             'READPATT', 'SUBARRAY', 'SUBSTRT1', 'SUBSTRT2', 'EXSEGNUM', 'INTSTART', 'INTEND')
-    np.savez_compressed(out, ramps=np.concatenate(ramps), spread=np.concatenate(spread),
+    part = str(out).removesuffix('.npz') + '.part.npz'           # complete files only
+    np.savez_compressed(part, ramps=np.concatenate(ramps), spread=np.concatenate(spread),
                         mid_time=mid_time, first_int=first_int, block=block,
                         rows=np.arange(ROWS.start, ROWS.stop),
                         cols=np.arange(COLS.start, COLS.stop),
@@ -88,6 +89,7 @@ def main():
                         saturation=crop(refs['saturation'], 'SCI', header),
                         references=json.dumps({k: Path(v).name for k, v in refs.items()}),
                         header=json.dumps({k: header.get(k) for k in keys}))
+    os.replace(part, out)
     print('saved', out, flush=True)
 
 

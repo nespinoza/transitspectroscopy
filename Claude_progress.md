@@ -1329,4 +1329,21 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
 - [x] prism_reduce_ramps.py: CRDS superbias/mask/saturation, background rows, crop rows 8-23 x
   columns 16-335, median per 20 integrations (all groups). Reproduces joint_cube.npy exactly
   on WASP-39 seg001 (max |diff| 0 DN); 36 MB per segment.
-- [ ] prism_reduce_all.sh: all segments, one download at a time (running).
+- [x] prism_reduce_all.sh: all 23 segments (WASP-39 4, HATS-72 4, PH2 2 x 4, Kepler-51 4,
+  TOI-3714 o13 3), one download at a time; 856 MB of compact ramps in validation/runs/prism_multi.
+- [x] prism_response_figure.py (results/prism_multi_response.{png,json}): linear rate per pixel =
+  Kepler-51 increments 1-3 (its increment 0 has superbias residuals of 10-90 DN) x per-column
+  ratio of column sums (rows 9-22; 24 bad pixels out: CRDS masks + hot row 14 column 125, not
+  in the masks); ratio scatter 0.9-1.7% around a 5-column running median.
+  - Row 15 gain vs charge and the column-sum gain vs row-15 charge are one curve for all five
+    targets (0.06x to 1.2x the WASP-39 rate, G/K/M stars): column sum 0.911 / 0.901 / 0.906 at
+    30k (Kepler-51 / TOI-3714 / PH2), 0.87 / 0.866 / 0.845 at 37-43k (WASP-39 / PH2 / HATS-72).
+    Non-linearity depends on accumulated charge, not on rate, to ~1-2%.
+  - Per-row deficits: below full well ~85-90% of the row-15 deficit is not recorded anywhere
+    (classical), 10-15% shows up in rows 14/16; near full well (WASP-39 51k) about half of the
+    blocked charge goes to rows 14/16, and to row 13 once row 14 fills (cascade).
+  - Trace offsets (PH2 centroid 14.86 vs 14.76-14.77) change the split of rate between rows
+    14/16 (PH2 row 14 0.78, row 16 1.25 at group 0): a per-dataset profile is needed. TOI-3714
+    row 17 at 1-2 kDN is 1.2-1.5 for some pixels: not understood yet.
+  - Near full well PH2 stays above WASP-39/HATS-72 in row 15 (0.6 vs 0.35 at 49k), but their
+    groups span 2-3x wider charge intervals: needs the model (group-integrated), not a claim.
