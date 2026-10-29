@@ -5,6 +5,7 @@ Common 0.04 um bins: SOSS order 2 for 0.60-0.84 um, order 1 for 0.88-2.84 um. Pe
 weighted mean and the chi2 about it, in the PRISM saturated range (bin centre < 2.06 um,
 Carter, May et al. 2024: ~0.63-2.06 um) and above it (2.06-2.84 um).
   python wasp39_compare.py <run folder> <out.png> <out.json> [<PRISM variant> ...]
+      [--soss-self <SOSS spectrum name>]
 The PRISM variants (spectrum_<variant>.npz; default crds and self) are compared with both SOSS
 variants; with variants given, the figure shows each of them against SOSS self.
 """
@@ -16,12 +17,18 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 run, png, out_json = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-variants = sys.argv[4:] or ['crds', 'self']
+arguments = sys.argv[4:]
+soss_names = {'crds': 'crds', 'self': 'self'}
+if '--soss-self' in arguments:  # another SOSS self-correction spectrum (e.g. 'self_ld')
+    k = arguments.index('--soss-self')
+    soss_names['self'] = arguments[k + 1]
+    arguments = arguments[:k] + arguments[k + 2:]
+variants = arguments or ['crds', 'self']
 SATURATION = 2.06
 
 
 def soss(variant):
-    parts = [np.load(run/'soss'/f'spectrum_{variant}_order{o}.npz') for o in (2, 1)]
+    parts = [np.load(run/'soss'/f'spectrum_{soss_names[variant]}_order{o}.npz') for o in (2, 1)]
     edges = np.concatenate([p['edges'][:-1] for p in parts])
     return (np.concatenate([p['centres'] for p in parts]), edges,
             np.concatenate([p['depth'] for p in parts]), np.concatenate([p['error'] for p in parts]))
@@ -62,7 +69,7 @@ for pv in variants:
 Path(out_json).write_text(json.dumps(results, indent=1))
 
 fig, axes = plt.subplots(2, 1, figsize=(11, 9), sharex=True)
-if sys.argv[4:]:
+if arguments:
     colors = plt.cm.tab10(np.arange(len(variants)))
     for k, (pv, color) in enumerate(zip(variants, colors)):
         c, _, d, e = prism(pv)

@@ -62,6 +62,52 @@ Panels of `pixels_self_vs_crds.png`:
 - (d) their mean-ramp group increments, raw, CRDS and self;
 - (e) the linearity of the corrected mean ramps of every 5-group pixel.
 
+## PRISM precision: per-bin extraction and fixed limb darkening
+
+![Precise spectrum](results/spectrum_prism_soss_precise.png)
+
+The PRISM spectrum above (box extraction of radius 10, q1 and q2 free in every bin) had depth
+errors of 170, 64, 115 and 275 ppm (medians in 0.6-2.06, 2.06-3, 3-4 and 4-5.34 um). Two causes:
+
+- **The light curves scattered well above photon noise in the red.** The scatter reached about
+  2.4 times photon noise at 4.6 um, and 1.5 times the pipeline's own errors. The 21 aperture rows
+  add read noise and residual 1/f noise where the trace is a few rows wide. The noise is white in
+  time and uncorrelated between bins, so a common-mode correction does not help.
+- **Free limb darkening in every bin** inflates the depth errors by about 25%.
+
+The fixes:
+
+1. **Extraction chosen per bin** (`wasp39_prism_extractions.sh`, `wasp39_select.py`). There are
+   five candidates: package box extractions of radius 10, 6, 4 and 3, and a fixed-profile optimal
+   extraction (`wasp39_optimal.py`: Horne weights P/V, from the median frame and each pixel's
+   measured scatter, the same in all integrations). For every 0.04 um bin, the candidate with the
+   lowest point-to-point light-curve scatter on segment 1 is used in all segments. The choice uses
+   the noise only, not the depths (`results/prism_extraction_choice.json`).
+   - **Choices:** the optimal extraction in 29 of the 37 saturated-range bins (where the masked
+     core leaves the flux in the wings), and the radius-3 box in 78 of the 81 bins above 2.06 um.
+   - **Noise relative to the radius-10 box:** 0.90, 0.92, 0.80 and 0.62 in the four ranges.
+   - **The package's own optimal extraction** fails on the masked frames ('profile rejection
+     removed an entire column').
+2. **Fixed limb darkening:** q1 and q2 come from a free fit to 0.2 um bins, interpolated linearly
+   in wavelength and fixed in the 0.04 um bins (`wasp39_spectrum.py --ld`). SOSS is fitted the
+   same way, from its own 0.2 um bins.
+
+| PRISM depth error (median, ppm) | 0.6-2.06 | 2.06-3 | 3-4 | 4-5.34 um |
+|---|---|---|---|---|
+| box r10, free LD (before) | 170 | 64 | 115 | 275 |
+| per-bin extraction, free LD | 159 | 59 | 91 | 169 |
+| box r10, fixed LD | 139 | 52 | 94 | 235 |
+| **per-bin extraction, fixed LD** | **128** | **48** | **74** | **138** |
+
+- **Light-curve scatter:** now 1.18, 1.21 and 1.40 times photon noise (median; gain 1.41 e/DN
+  from CRDS) at 2.06-3, 3-4 and 4-5.34 um. In the saturated range, the masked core takes most of
+  the photons, so the errors there stay larger.
+- **White-light depth:** 21342 +- 17 ppm.
+- **PRISM - SOSS (both with fixed LD):** < 2.06 um +12 +- 18 ppm, rms 342 ppm (was 411), chi2
+  232 for 34 dof; 2.06-2.84 um +144 +- 26 ppm, chi2 30 for 19 dof. The scatter between the two
+  modes went down, but chi2 went up, because the errors shrank more than the disagreement.
+  Residual differences of a few hundred ppm remain in the saturated range.
+
 ## Pipeline choices and caveats
 
 - **Stage 1:** package flow (`ts.jwst.load`, `detector_calibration` with TSO jump, `fit_ramps`
@@ -102,7 +148,8 @@ Panels of `pixels_self_vs_crds.png`:
 | `wasp39_compare.py` | PRISM - SOSS statistics and figure for any PRISM variants |
 | `wasp39_saturation_mask.py` | Static mask of the pixels that saturate in > 0.1% of the integrations |
 | `wasp39_global_fit.py` | Counts-only correction shared by all pixels, and the hybrid map |
-| `wasp39_final_figure.py`, `wasp39_pixels_figure.py` | The two figures above |
+| `wasp39_prism_extractions.sh`, `wasp39_optimal.py`, `wasp39_select.py` | Candidate PRISM extractions and the per-bin choice |
+| `wasp39_final_figure.py`, `wasp39_pixels_figure.py` | The spectrum and pixel figures |
 | `wasp39_prism.sh`, `wasp39_prism_masked.sh`, `wasp39_soss.sh`, `watchdog.sh` | Drivers (sequential) and a memory/disk watchdog |
 | `results/*_spectrum_*.npz` | Spectra of every variant (depth, error, limb darkening, residuals, paired differences) |
 | `results/prism_vs_soss.*`, `results/prism_followups*.*` | Comparisons (figures and JSON) |
@@ -121,6 +168,9 @@ bash validation/wasp39/wasp39_prism_masked.sh crds self
 python validation/wasp39/wasp39_global_fit.py validation/runs/wasp39/prism/self_linearity.npz \
     validation/runs/wasp39/prism/global_linearity.npz validation/runs/wasp39/prism/hybrid_linearity.npz
 bash validation/wasp39/wasp39_prism.sh hybrid validation/runs/wasp39/prism/hybrid_linearity.npz
+bash validation/wasp39/wasp39_prism_extractions.sh self grow1
+python validation/wasp39/wasp39_select.py validation/runs/wasp39/prism spec_self_grow1 \
+    ,r6,r4,r3,opt validation/runs/wasp39/prism/spec_self_grow1_best choice.json
 python validation/wasp39/wasp39_compare.py validation/runs/wasp39 out.png out.json \
     crds self self_core self_grow1 hybrid
 ```
@@ -130,4 +180,6 @@ from the joint optimal extraction, `wasp39_soss_stage2.py validation/runs/wasp39
 <prefix> optimal`, which writes `<prefix>_order1.npz` and `_order2.npz`. The PRISM spectra are
 fitted with `wasp39_spectrum.py prism <out> <spec_seg00{1,2,3,4}.npz> --edges
 0.60,0.64,...,5.32 --skip 1000`, and the SOSS spectra with `wasp39_spectrum.py soss`, 0.04 um
-bins (order 1: 0.88-2.84 um; order 2: 0.60-0.84 um).
+bins (order 1: 0.88-2.84 um; order 2: 0.60-0.84 um). Fixed limb darkening: first fit 0.2 um bins
+(PRISM 0.60-5.40 um; SOSS order 1 0.88-2.84 um in 0.2 um bins to 2.68, then 2.84; order 2
+0.60, 0.72, 0.84), then pass that output to `--ld` in the 0.04 um fits.

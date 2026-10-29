@@ -1159,3 +1159,23 @@ all pixels, so that the early-saturating pixels can be corrected too).
   early-saturating core (columns ~90-125) accelerate (halo pixel at 1.4 kDN: last increment
   +12%), which no count-dependent non-linearity explains; CRDS keeps it (neighbours median
   1.21), self removes it (1.001) and lowers those rates by 4-10%.
+
+## WASP-39 b PRISM precision (2026-10-28)
+
+User: the PRISM transmission spectrum has very low precision; fix that.
+- [x] Diagnosis (box r10, free LD): depth errors 170/64/115/275 ppm (0.6-2.06/2.06-3/3-4/4-5.34
+  um). Light-curve scatter up to 2.4x photon (gain 1.41) and 1.5x the pipeline errors in the red
+  (read + residual 1/f of 21 rows); white in time, uncorrelated between bins (no common mode).
+  Free LD +25% on the errors; beta 1.0-1.2.
+- [x] Package optimal extraction fails with the static mask ('profile rejection removed an entire
+  column', after ~50 min). wasp39_optimal.py: fixed-profile Horne extraction (median-frame P,
+  MAD per-pixel V, same weights throughout). Better in the masked range (0.90) and the red (0.80),
+  worse at 1.9-2.8 um (bright, fixed profile).
+- [x] Per-bin choice by point-to-point noise on segment 1 (wasp39_select.py; candidates box r10,
+  r6, r4, r3, optimal): opt in 29/37 saturated-range bins, r3 in 78/81 above. Noise 0.90/0.92/
+  0.80/0.62 of r10. Fixed LD from 0.2 um bins (wasp39_spectrum.py --ld), SOSS the same.
+- [x] Depth errors 128/48/74/138 ppm (ratio 0.69 overall); scatter 1.18/1.21/1.40x photon above
+  2.06 um. PRISM - SOSS (fixed LD both) < 2.06 um +12 +- 18, rms 342 (was 411), chi2 232/34;
+  2.06-2.84 +144 +- 26, chi2 30/19. results/spectrum_prism_soss_precise.png, prism_precision.*,
+  prism_spectrum_best{,_ld,_wide}.npz, soss_spectrum_self_{ld,wide}_order?.npz,
+  prism_extraction_choice.json.

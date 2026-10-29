@@ -8,6 +8,8 @@ static mask, wasp39_saturation_mask.py), its pixels are flagged DO_NOT_USE in ev
 (and so zeroed in the extraction).
   python wasp39_stage2.py <folder> <variant> <first,first,...> <out.npz> [<reference work>
       [<mask.npy>]]
+Environment: WASP39_APERTURE (box half-width, pixels; default the mode's, 10 for PRISM) and
+WASP39_OPTIMAL=1 (optimal extraction; masked pixels get no weight).
 """
 import os, sys, time, shutil, glob
 from pathlib import Path
@@ -57,7 +59,13 @@ if reference is not None:
     traces = glob.glob(str(reference/'pipeline_outputs'/'traces*.pkl'))
     assert len(traces) == 1, traces
     shutil.copy(traces[0], work/'pipeline_outputs'/f'traces_{variant}.pkl')
-outputs = ts.jwst.stage2(inputs, mask_dq=True, outputfolder=str(work) + '/', suffix=variant)
+options = {}
+if os.environ.get('WASP39_APERTURE'):
+    options['aperture_radius'] = float(os.environ['WASP39_APERTURE'])
+if os.environ.get('WASP39_OPTIMAL') == '1':
+    options['optimal_extraction'] = True
+outputs = ts.jwst.stage2(inputs, mask_dq=True, outputfolder=str(work) + '/', suffix=variant,
+                         **options)
 spectra = outputs['spectra']
 np.savez(out, times=times, wavelengths=spectra['wavelengths'], spectra=spectra['corrected'],
          spectra_err=spectra['corrected_err'], original=spectra['original'],

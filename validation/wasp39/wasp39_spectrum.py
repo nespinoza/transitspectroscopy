@@ -8,7 +8,10 @@ not available here) and a linear baseline in time, by least squares; errors are 
 and scaled by the residual scatter and the time-averaging beta factor. Two variants of the
 same mode can also be differenced on their light-curve ratio (paired; see --reference).
   python wasp39_spectrum.py <mode: prism|soss> <out.npz> <spec.npz> [...] --edges e0,e1,...
-      [--skip N] [--reference <spec.npz> ...]
+      [--skip N] [--reference <spec.npz> ...] [--ld <spectrum.npz>]
+With --ld, q1 and q2 of every bin are fixed to those of another output of this script (e.g. a
+fit with wider bins), interpolated linearly in wavelength; only Rp/R* and the baseline are fitted
+(the white light keeps them free).
 Columns whose spectra have non-finite values in more than 1% of the integrations are left
 out of the bins.
 """
@@ -60,9 +63,14 @@ def beta(residuals, sizes=(10, 30, 100, 300)):
     return max(1., np.mean(values)) if values else 1.
 
 
-def fit(flux, times, mode, x, start=(0.145, 0.3, 0.3)):
-    """Rp/R*, q1, q2 and a linear baseline; returns rp, its error, q1, q2, rms, residuals."""
+def fit(flux, times, mode, x, start=(0.145, 0.3, 0.3), fixed_ld=None):
+    """Rp/R*, q1, q2 and a linear baseline; returns rp, its error, q1, q2, rms, residuals.
+
+    With ``fixed_ld`` (q1, q2), only Rp/R* and the baseline are fitted.
+    """
     design = np.stack([np.ones_like(x), x], 1)
+    if fixed_ld is not None:
+        return fit_fixed(flux, times, mode, x, start[0], fixed_ld, design)
 
     def residuals(p):
         rp, q1, q2 = p
@@ -92,6 +100,27 @@ def fit(flux, times, mode, x, start=(0.145, 0.3, 0.3)):
     jac = np.column_stack(columns[1:] + [design*shape[:, None]])
     with np.errstate(all='ignore'):
         covariance = np.linalg.pinv(jac.T @ jac)*np.var(r)
+    return rp, np.sqrt(covariance[0, 0])*beta(r), q1, q2, np.std(r), r
+
+
+def fit_fixed(flux, times, mode, x, rp0, ld, design):
+    """`fit` with q1, q2 fixed: Rp/R* by a bounded 1-D search, linearised error."""
+    from scipy.optimize import minimize_scalar
+    q1, q2 = ld
+
+    def residuals(rp):
+        shape = transit(times, mode, rp, q1, q2)
+        coefficients = np.linalg.lstsq(design*shape[:, None], flux, rcond=None)[0]
+        return flux - (design @ coefficients)*shape
+    best = minimize_scalar(lambda rp: np.sum(residuals(rp)**2), bounds=(0.5*rp0, 1.5*rp0),
+                           method='bounded', options=dict(xatol=1e-8))
+    rp = best.x
+    r = residuals(rp)
+    shape = transit(times, mode, rp, q1, q2)
+    baseline = (flux - r)/shape
+    derivative = (transit(times, mode, rp + 1e-5, q1, q2) - shape)/1e-5*baseline
+    jac = np.column_stack([derivative, design*shape[:, None]])
+    covariance = np.linalg.pinv(jac.T @ jac)*np.var(r)
     return rp, np.sqrt(covariance[0, 0])*beta(r), q1, q2, np.std(r), r
 
 
@@ -141,12 +170,19 @@ print(f'{mode} {files[0]}...: {len(times)} integrations; white Rp/R* {rp_w:.5f} 
 results = dict(edges=edges, centres=centres, ncolumns=ncolumns, white=np.array(
     [rp_w**2, 2*rp_w*e_w, q1_w, q2_w, rms_w]), white_residuals=res_w, times=times)
 depth, error, q1s, q2s, rms = [], [], [], [], []
-for f in fluxes:
+fixed = [None]*len(fluxes)
+if 'ld' in options:
+    wide = np.load(options['ld'][0])
+    ok = np.isfinite(wide['centres']) & np.isfinite(wide['q1'])
+    fixed = [(np.interp(c, wide['centres'][ok], wide['q1'][ok]),
+              np.interp(c, wide['centres'][ok], wide['q2'][ok])) for c in centres]
+    results['ld_source'] = np.array(options['ld'][0])
+for f, ld in zip(fluxes, fixed):
     if f is None:
         depth.append(np.nan); error.append(np.nan); q1s.append(np.nan); q2s.append(np.nan)
         rms.append(np.nan)
         continue
-    rp, e, q1, q2, s, _ = fit(f, times, mode, x, (rp_w, q1_w, q2_w))
+    rp, e, q1, q2, s, _ = fit(f, times, mode, x, (rp_w, q1_w, q2_w), ld)
     depth.append(rp**2); error.append(2*rp*e); q1s.append(q1); q2s.append(q2); rms.append(s)
 results.update(depth=np.array(depth), error=np.array(error), q1=np.array(q1s),
                q2=np.array(q2s), rms=np.array(rms))
