@@ -1347,3 +1347,22 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     row 17 at 1-2 kDN is 1.2-1.5 for some pixels: not understood yet.
   - Near full well PH2 stays above WASP-39/HATS-72 in row 15 (0.6 vs 0.35 at 49k), but their
     groups span 2-3x wider charge intervals: needs the model (group-integrated), not a claim.
+- [x] prism_pixel_curve.py (results/prism_multi_pixel_r15_c{107,75}.png): recorded vs linear
+  counts of one pixel, all datasets: one curve to ~1% (PH2 2-3% high: trace offset).
+- [~] prism_joint_model.py (results/prism_multi_joint_model.json): per-pixel g (degree 4,
+  g'(0) = 1) + shared knee near full well + flux-driven exchange kappa_o(c) + blooming of full
+  pixels (data fill fraction, c_off >= 0) + per-dataset lambda and group-0 bias; full pixels'
+  own plateau intervals left out (their photons enter as blooming). chi2/n_eq (FLOOR 1e-3):
+  - all five: Kepler-51 24, TOI-3714 9, PH2 55, WASP-39 141, HATS-72 53 (g only: 91 / 41 / 156
+    / 554 / 90); eta 0.39.
+  - held out (model from the other four; vs CRDS linearity; vs g fitted to it alone):
+    Kepler-51 75 / 41 / 13; TOI-3714 10 / 37 / 2.3; PH2 107 / 1393 / 17; WASP-39 1363 / 8218 /
+    146; HATS-72 92 / 2810 / 0.3. Beats CRDS by 4-30x except Kepler-51 (worse).
+  - WASP-39 b depths, bins - SOSS rms (0.86-1.70 / 1.70-2.06 um): model from the other four
+    4731 / 1238 ppm; from all five 4943 / 1915; CRDS + group cut 219 / 116. FAILS.
+  - Cause found (row 16 columns 119-121, row 15 columns 129-131): the blooming onset is a step
+    in the data fill fraction (source crosses full well - 300 DN); in transit the source fills
+    slightly later, so the incoming charge of a group jumps 0 <-> ~1200 DN between the states
+    and lambda_in / lambda_out shift by ~10%. Fitting lambda per state amplifies any model error.
+    Fixed before this: groups used in transit = those of out of transit; g'(0) = 1 (lambda and g
+    scale were degenerate); priors for knee knots / spill offsets no data reach.
