@@ -76,8 +76,9 @@ def shift(a, dy, dx):
     return padded[p - dy:p - dy + nr, p - dx:p - dx + nc]
 
 
-def simulate(lam, a1, a2, a3, full, width, kappa, c, n_groups, n_sub, tau):
-    """Recorded counts (without bias) at the end of each group, (groups, rows, columns)."""
+def simulate(lam, a1, a2, a3, full, width, kappa, c, n_groups, n_sub, tau, charge=False):
+    """Recorded counts (without bias) at the end of each group, (groups, rows, columns); with
+    charge=True also the collected charge Q at the reads."""
     def rate(q):
         s = jnp.clip(1 - (full - q)/width, 0., 1.)
         incoming = sum(c[i]*shift(lam*s, dy, dx) for i, (dy, dx) in enumerate(SPILL))
@@ -95,11 +96,11 @@ def simulate(lam, a1, a2, a3, full, width, kappa, c, n_groups, n_sub, tau):
 
         q, _ = jax.lax.scan(step, q, None, length=n_sub)
         u = q/U
-        return q, q*(1 + a1*u + a2*u**2 + a3*u**3)
+        return q, (q*(1 + a1*u + a2*u**2 + a3*u**3), q)
 
     dts = jnp.full(n_groups, 1.0/n_sub).at[0].set((1 + tau)/n_sub)
-    _, x = jax.lax.scan(group, jnp.zeros_like(lam), dts)
-    return x
+    _, (x, q) = jax.lax.scan(group, jnp.zeros_like(lam), dts)
+    return (x, q) if charge else x
 
 
 def prepare(directory, col_range=None):

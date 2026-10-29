@@ -1,0 +1,336 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric,decorations.pathreplacing}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\Q}{Q}
+\newcommand{\dd}{\mathrm{d}}
+
+\title{A forward model of saturated NIRSpec/PRISM ramps:\\
+non-linearity, charge exchange and blooming across five TSOs}
+\author{Working notes (\texttt{validation/prism\_multi/prism\_forward\_model.py})}
+\date{29 October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+These notes spell out the detector model currently being fitted to the PRISM ramps of five
+transiting-exoplanet time series (Kepler-51, TOI-3714, PH2, WASP-39, HATS-72), what each term
+means physically, how the transit depths of WASP-39\,b enter it as parameters, and how it is
+fitted. They end with the current results (which do not yet beat the group cut), the
+degeneracies we understand, and the decision to take next.
+\end{abstract}
+
+\section{Data and what we already know model-free}
+
+Every dataset is NRS1, SUB512, NRSRAPID (one frame per group, group time
+$t_g = 0.226$\,s). From each exposure we keep the trace region (rows 8--23, columns 16--335),
+subtract the CRDS superbias and the median of the background rows per integration, group and
+column, and take medians over blocks of 20 integrations. The model is fitted to the
+\emph{median ramp over all blocks} of each dataset, $x_{d,p,k}$ (dataset $d$, pixel $p$,
+group $k=0\ldots N_d-1$); for WASP-39\,b separately in and out of transit.
+
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+dataset & program & $J$ & groups & peak rate (DN/group) & vs WASP-39 & full well reached? \\
+\midrule
+Kepler-51 & 2454 & 13.56 & 17 & 1.8k  & 0.06$\times$ & no ($\sim$34k) \\
+TOI-3714  & 3171 & 11.74 & 4  & 10.9k & 0.38$\times$ & no ($\sim$39k) \\
+PH2       & 3235 & 11.50 & 6  & 14.0k & 0.49$\times$ & yes \\
+WASP-39   & 1366 & 10.66 & 5  & 28.8k & 1           & yes \\
+HATS-72   & 5924 & 10.42 & 3  & 34.5k & 1.2$\times$  & yes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+All five put their peak on the same pixels (row 15, columns $\sim$105--108). Model-free, we
+found (Fig.~\ref{fig:pixel}):
+\begin{enumerate}
+\item The recorded counts of a pixel against the counts a linear detector would have recorded
+  (rate $\times$ time) fall on \emph{one curve for all rates} (0.06$\times$ to 1.2$\times$) to
+  $\sim$1\%. The response depends on accumulated charge, not on rate.
+\item Below full well, $\sim$85--90\% of the deficit of row 15 is missing from the whole
+  column (rows 9--22): it is the pixel's own response (classical non-linearity: charge
+  collected, fewer DN per electron as the photodiode de-biases). The remaining 10--15\% shows
+  up in rows 14 and 16 (charge exchange).
+\item Near full well about half of the blocked charge is collected by rows 14/16, and by row
+  13 once row 14 fills (blooming cascade). It does not move along the dispersion direction.
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_pixel_curve.png}
+\caption{Model-free: recorded vs linear counts of row 15, column 107 in the five datasets
+(\texttt{prism\_pixel\_curve.py}). One curve, whatever the rate.}
+\label{fig:pixel}
+\end{figure}
+
+\section{The forward model}
+
+\subsection{Picture}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.35, every node/.style={font=\small}]
+  % grid
+  \foreach \r in {0,...,4} \foreach \c in {0,...,4} {
+    \draw[gray!60] (\c,-\r) rectangle ++(1,-1);
+  }
+  \fill[red!25] (2,-2) rectangle ++(1,-1);
+  \node at (2.5,-2.3) {\textbf{$q$ full}};
+  \node at (2.5,-2.7) {$\Q_q\to F_q$};
+  \fill[blue!12] (2,-1) rectangle ++(1,-1);
+  \node at (2.25,-1.3) {$p$};
+  \fill[green!12] (0,-2) rectangle ++(1,-1);
+  \fill[green!12] (1,-2) rectangle ++(1,-1);
+  \node at (0.5,-2.5) {$r'$};
+  \node at (1.5,-2.5) {$r$};
+  % photons
+  \foreach \x in {2.3,2.5,2.7} \draw[-{Stealth},orange,thick] (\x,0.8) -- (\x,0.05);
+  \node[orange] at (2.5,1.05) {photons $\lambda$};
+  % own collection
+  \draw[-{Stealth},thick,blue!70!black] (3.9,0.4) to[bend left=25] (2.9,-1.25);
+  \node[blue!70!black,anchor=west] at (3.9,0.4) {own collection $\lambda_p(1-s_p)$};
+  % blooming arrows
+  \draw[-{Stealth},very thick,red!70!black] (2.5,-2.05) -- (2.5,-1.55);
+  \draw[-{Stealth},very thick,red!70!black] (2.5,-2.95) -- (2.5,-3.45);
+  \draw[-{Stealth},thick,red!70!black] (2.95,-2.95) -- (3.4,-3.4);
+  \draw[-{Stealth},thick,red!70!black] (2.05,-2.95) -- (1.6,-3.4);
+  \draw[-{Stealth},thick,red!70!black] (2.05,-2.05) -- (1.6,-1.6);
+  \draw[-{Stealth},thick,red!70!black] (2.95,-2.05) -- (3.4,-1.6);
+  \node[red!70!black,anchor=west,align=left] at (5.3,-2.5) {\textbf{blooming}: a share
+     $c_{\rm off}\ge0$ of the\\ photocurrent $\lambda_q s_q$ that the full pixel\\
+     cannot hold goes to the pixel at ``off'';\\
+     $\eta=\sum c_{\rm off}\le 1$, the rest is lost};
+  \draw[red!70!black] (5.25,-2.5) -- (3.5,-2.5);
+  % exchange between r' and r
+  \draw[{Stealth}-{Stealth},thick,green!50!black] (0.8,-2.5) -- (1.2,-2.5);
+  \node[green!50!black,anchor=west,align=left] at (5.3,-4.3) {\textbf{exchange} (every
+     pair of neighbours):\\ $\kappa_o(c)\,m\,(\Q_{\rm nb}-\Q)/S$,
+     bright $\to$ dim, conserving};
+  \draw[green!50!black] (5.25,-4.3) -- (1.0,-4.3) -- (1.0,-2.6);
+  % axes labels
+  \node at (2.5,-5.35) {column (dispersion) $\rightarrow$};
+  \node[rotate=90] at (-0.35,-2.5) {row (cross-dispersion)};
+\end{tikzpicture}
+\caption{What happens to the photocurrent of a pixel. Unsaturated pixels collect their own
+photons ($\lambda_p$, blue), exchange charge with their 8 neighbours (green, conserving), and
+receive a share of the photocurrent that full pixels can no longer hold (red).}
+\label{fig:picture}
+\end{figure}
+
+\subsection{Charge collection}
+For every pixel $p$ of the region (one ring of neighbours around it) and dataset $d$, the
+collected charge $\Q_p(t)$ (in DN-equivalent units; $t$ in group times) starts at $\Q_p=0$ at
+the reset and obeys
+\begin{equation}
+\frac{\dd \Q_p}{\dd t} =
+\underbrace{\lambda_p\,\bigl(1-s_p\bigr)}_{\text{own collection}}
++\underbrace{\bigl(1-s_p\bigr)\sum_{\rm off} c_{\rm off}\,\lambda_{p-{\rm off}}\,
+  s_{p-{\rm off}}}_{\text{blooming received}}
++\underbrace{\sum_{q\in\mathcal N(p)} \kappa_{o(p,q)}(c_{pq})\,m_{pq}\,
+  \frac{\Q_q-\Q_p}{S}}_{\text{exchange}} ,
+\label{eq:ode}
+\end{equation}
+integrated numerically (midpoint steps, at most 2.5\,kDN per step). The ingredients:
+\begin{itemize}
+\item $\lambda_p\equiv\lambda_{d,p}$: the \emph{linear} photocurrent of the pixel in the dataset
+  (DN per group at low counts). It carries the stellar spectrum, the trace profile and the
+  flat field, and is free per pixel and dataset.
+\item $s_p = s(\Q_p; F_p, W) = \mathrm{clip}\!\left(1-\frac{F_p-\Q_p}{W},\,0,\,1\right)$: the
+  fraction of the photocurrent the pixel can no longer hold. Its own collection falls
+  linearly to zero over the last $W$ of its well, so $\Q_p$ stops at the full well $F_p$
+  (per pixel). A logistic $s$ was tried first. It lets a full pixel keep creeping,
+  $\Q-F\simeq W\ln(1+\lambda t/W)$, i.e.\ hundreds of DN per group, whereas the data plateaus
+  are flat to $\sim$10\,DN.
+\item Blooming: of the photocurrent a full pixel $q$ cannot hold, $\lambda_q s_q$, a share
+  $c_{\rm off}=\eta\,w_{\rm off}$ is collected by the pixel at offset ``off'' (rows $\pm3$,
+  columns $\pm1$). $\eta\in(0,1)$ and the $w$ lie on a simplex; $1-\eta$ is not seen anywhere.
+  A pixel that is itself full receives nothing (factor $1-s_p$).
+\item Exchange (brighter-fatter effect, in the form of Hirata \& Choi 2020, PASP 132, 014501:
+  an effective-area change of the pixel boundaries): for each of the 8 neighbours,
+  orientation $o\in\{h,v,d\}$,
+  $\kappa_o(c)=\kappa_{o0}+\kappa_{o1}c\ \ge 0$, $c=(\Q_p+\Q_q)/2S$, $S=10^4$\,DN,
+  $m_{pq}=(\lambda_p+\lambda_q)/2$ (the photons near the shared boundary). It is antisymmetric,
+  so it conserves charge, and it moves charge from the brighter pixel of a pair to the dimmer
+  one. A negative $\kappa$ would be anti-diffusion, which is unstable.
+\end{itemize}
+
+\subsection{Read-out and timing}
+The ramp records, at the end of each group, a non-linear function of the collected charge plus
+a bias residual:
+\begin{equation}
+x^{\rm model}_{d,p,k} = R_p\!\bigl(\Q_p(t_k)\bigr) + b_{d,p},\qquad
+R_p(\Q) = \Q\,\bigl(1 + a_{1p}u + a_{2p}u^2 + a_{3p}u^3\bigr),\quad u=\Q/U,\ U=6\times10^4,
+\label{eq:readout}
+\end{equation}
+with $R_p$ \emph{the same in every dataset} (one detector), and the read times
+$t_0 = 1+\tau_d$, $t_k = t_0 + k$ (Fig.~\ref{fig:timeline}). $\tau_d$ is a small per-exposure
+offset of the first read, and $b_{d,p}$ is the residual of the superbias (tens of DN).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[xscale=2.2, every node/.style={font=\small}]
+  \draw[-{Stealth}] (-0.2,0) -- (5.6,0) node[right] {$t$ (group times)};
+  \draw[very thick,purple] (0,-0.25) -- (0,0.25);
+  \node[purple,below] at (0,-0.2) {reset, $\Q=0$};
+  \foreach \k/\t in {0/1.15,1/2.15,2/3.15,3/4.15,4/5.15} {
+    \draw[thick] (\t,-0.2) -- (\t,0.2);
+    \node[below] at (\t,-0.55) {read $k=\k$};
+  }
+  \foreach \t in {0.15,0.3,...,5.1} \draw[gray] (\t,-0.06) -- (\t,0.06);
+  \draw[decorate,decoration={brace,amplitude=4pt}] (0,0.45) -- (1.15,0.45)
+     node[midway,above=4pt] {$1+\tau_d$};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (1.15,0.45) -- (2.15,0.45)
+     node[midway,above=4pt] {1};
+  \node[gray,align=center] at (3.6,0.75) {midpoint sub-steps\\ ($\le$2.5\,kDN each)};
+\end{tikzpicture}
+\caption{Timing of a ramp. The charge is integrated from the reset; the first read happens
+$1+\tau_d$ group times later (linearised WASP-39 ramps cross zero at $-0.99\pm0.01$ groups).}
+\label{fig:timeline}
+\end{figure}
+
+\subsection{The transit inside the model}
+The in-transit WASP-39 ramp uses every detector parameter of the out-of-transit one; only the
+photocurrent is scaled:
+\begin{equation}
+\lambda^{\rm in}_{p} = \lambda^{\rm out}_{p}\,\bigl(1-\delta_{b(p)}\bigr),
+\end{equation}
+with $b(p)$ the 0.04\,\textmu m bin of the column. The depths $\delta_b$ are parameters of the
+model. A saturated pixel's in/out difference reaches the data through its own unsaturated
+groups \emph{and} through the blooming it sends to its neighbours.
+
+\subsection{Likelihood}
+On the increments (independent noise), $\Delta x_k = x_k - x_{k-1}$, $x_{-1}=0$, of every good
+pixel and \emph{every group}, saturated ones included (the plateau is predicted; nothing is cut):
+\begin{equation}
+\ln\mathcal L=\sum_{d,p,k} \ln\mathcal N\!\left(\Delta x_{d,p,k}\,\middle|\,
+  \Delta x^{\rm model}_{d,p,k},\ \sigma^2_{d,p,k}\right),\qquad
+\sigma^2=\frac{\pi}{2}\,\frac{2\sigma_{\rm read}^2+\Delta x/g}{N_{d}}
+  + (f\,\Delta x^{\rm model})^2 + \sigma_{\rm abs}^2 ,
+\end{equation}
+with $N_d$ the number of integrations in the median, $\sigma_{\rm read}=7.2$\,DN, $g=1.41$,
+$f=10^{-3}$ and $\sigma_{\rm abs}=1$\,DN. Medians of $\sim10^4$ integrations reach
+$\sim$0.1\,DN, below the level at which bias, 1/f and background are modelled. When $f$ was
+free per dataset it grew to 3--15\% and bought $\chi^2$ instead of a better fit, which left
+$\delta$ unconstrained.
+
+\subsection{Parameters}
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=6mm, every node/.style={font=\small},
+  par/.style={draw,rounded corners,align=center,inner sep=4pt}]
+  \node[par,fill=yellow!20] (glob) {\textbf{shared by everything}\\
+     exchange $\kappa_{o0},\kappa_{o1}$ (6)\\ blooming $\eta$, $w_{\rm off}$ (1+20)\\
+     well softness $W$ (1)};
+  \node[par,fill=blue!10,right=12mm of glob] (pix) {\textbf{per pixel, all datasets}\\
+     read-out $a_{1p},a_{2p},a_{3p}$\\ full well $F_p$};
+  \node[par,fill=green!10,below=10mm of pix] (dp) {\textbf{per pixel and dataset}\\
+     photocurrent $\lambda_{d,p}$\\ bias residual $b_{d,p}$};
+  \node[par,fill=gray!10,below=10mm of glob] (ds) {\textbf{per dataset}\\
+     first-read offset $\tau_d$};
+  \node[par,fill=red!12,right=12mm of pix] (dep) {\textbf{WASP-39 b}\\
+     depths $\delta_b$ (per bin)\\ $\lambda^{\rm in}=\lambda^{\rm out}(1-\delta)$};
+  \draw[-{Stealth}] (dep.south) |- (dp.east);
+  \node[below=4mm of dp,align=center,text width=9cm] {region of 13 columns: 160 pixels
+     $\Rightarrow\sim$2\,470 parameters; whole region (2\,054 pixels): $\sim$31\,000};
+\end{tikzpicture}
+\caption{Parameter structure. The read-out curve and the full well belong to the pixel and are
+shared by the five datasets; that is what lets faint and bright targets constrain one
+another.}
+\end{figure}
+
+Priors (in standardised offsets from starting values): $a_{jp}$ from the CRDS linearity
+$\pm0.2$, $F_p$ from CRDS(plateau) $\pm3$\,kDN, $\lambda$ from the first clean linearised
+increment $\pm30\%$, $b\sim\mathcal N(0,60\,{\rm DN})$, $\tau\sim\mathcal N(0,0.1)$ truncated
+to $\pm0.5$, $\kappa\sim$ half-normal(0.3), $\eta\sim U(0,1)$, $w\sim$ Dirichlet(1),
+$W\sim$ log-normal(1500\,DN), $\delta\sim\mathcal N(0.02,0.05)$.
+
+Fitting: maximum a posteriori by L-BFGS on the unconstrained potential (JAX/NumPyro, exact
+gradients through the integration), then NUTS from the MAP, which has not been run yet.
+
+\section{Where it stands (columns 100--112, bins 1.08--1.28\,\textmu m)}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_ramps.pdf}
+\caption{Data (dots) and model at the MAP for rows 14--16 of one column in three datasets:
+recorded counts (blue), collected charge (orange), linear photocurrent (grey), full well
+(red). In WASP-39, row 15 fills by group 2 and rows 14/16 then grow \emph{faster} than linear:
+that extra charge is the blooming.}
+\label{fig:ramps}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_ingredients.pdf}
+\caption{The model's ingredients at the MAP: read-out gain $R(\Q)/\Q$, own collection
+$1-s(\Q)$, blooming shares, exchange strength.}
+\label{fig:ingredients}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+ & Kepler-51 & TOI-3714 & PH2 & HATS-72 & WASP-39 out & WASP-39 in \\
+\midrule
+$\chi^2$ per increment (MAP) & 49 & 121 & 590 & 2689 & 869 & 708 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At the MAP, $\eta=0.92$, $W=1.5$\,kDN, $\tau_d\in[-0.07,0.04]$, and $\kappa$ is small
+($\lesssim0.01$, Fig.~\ref{fig:ingredients}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.62\textwidth]{fig_depths.pdf}
+\caption{WASP-39\,b depths in the six bins: forward model (MAP) against the CRDS linearity with
+the group cut and NIRISS/SOSS. The rms of model$-$SOSS is 4\,314\,ppm; that of cut$-$SOSS is
+140\,ppm.}
+\label{fig:depths}
+\end{figure}
+
+\section{What goes wrong, and why the depths are fragile}
+
+\paragraph{Blooming absorbs too much.} The fit drives $\eta$ to 0.92, with uneven shares (e.g.\
+0.21 to $(-1,-1)$ but 0.03 to $(-1,+1)$), whereas the column sums say that only about half of
+the blocked charge reappears. Blooming, exchange and the read-out of the neighbours act on the
+same pixels at the same time (rows 14/16 while row 15 is full). Rows 14/16 can be fitted by
+``more blooming + a more compressive $R_{14}$, $R_{16}$'' or by ``less blooming + exchange''.
+The data of one dataset hardly separate the two, and the bright datasets
+($\chi^2\sim10^3$) dominate the shared $R_p$ that Kepler-51 needs.
+
+\paragraph{Why $\delta$ inherits that.} Take a pixel $q$ that is full from group 1. Its own
+in/out difference is measured only in group 0, $\Delta x_0\simeq R_q(\lambda_q(1+\tau))$.
+Everything later reaches the data through the neighbours,
+\begin{equation}
+\frac{\partial\,\Delta x_{p,k}}{\partial\delta}\;\propto\;
+  -\lambda_p - c_{p-q}\,\lambda_q\,s_q\,R'_p(\Q_p)\qquad(p\ \text{next to}\ q),
+\end{equation}
+so $\delta$ is degenerate with $c_{p-q}$, $\lambda_p$ and $R'_p$ unless those are pinned
+elsewhere. A misfit of the blooming of a few hundred DN per group in rows 14/16 (we see
+$\sim10^3$\,DN) therefore moves the depth of the bin by thousands of ppm. The group cut avoids
+this by never using those groups.
+
+\paragraph{Speed.} One gradient costs $\sim$70\,ms for all six ramp sets (the cost is the
+sequential sub-steps, so a smaller region is not faster). L-BFGS needs $\gtrsim$1500 steps;
+NUTS on the 13-column region would take $\sim$2\,h.
+
+\section{Options}
+\begin{enumerate}
+\item \textbf{Constrain the model with what we measured model-free.} Add the column sums
+  (rows 9--22) as data, or a prior $\eta\approx0.5$, so blooming cannot absorb everything.
+  Then refit and look at the depths.
+\item \textbf{NUTS on the 13-column region} (as a diagnostic): the posterior correlations of
+  $\delta_b$ with $\eta, w, \kappa, F, R$ directly answer whether the depths are degenerate.
+  With the current misfit the posterior widths would be too small.
+\item \textbf{Hybrid}: keep the group cut for the saturated pixels, but replace CRDS by the
+  rate-independent per-pixel response learned from the five datasets, possibly with a
+  blooming correction of the neighbours of full pixels only.
+\end{enumerate}
+
+\end{document}
