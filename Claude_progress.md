@@ -1248,3 +1248,19 @@ User: model charge sharing with the 8 neighbours together with the non-linearity
   0.86-1.70 um, 2-group columns): CRDS cut 309, shared degree 4 + up/down kernel 224; per-pixel
   a2 unstable with 2 groups (592 to 27000); 1.70-2.06 um: 99 (pixel a2 deg 4) to 140.
   wasp39_charge_sharing_bins.py, results/prism_charge_sharing.json.
+
+User: study the exchange coefficients per pixel (similar charge -> similar kappa?); maps of the
+linear/quadratic terms and of the exchange coefficients.
+- [x] wasp39_exchange_maps.py: kappa_pq = f_o(pair charge) (o = row/column/diagonal, polynomial
+  degree 0-2) + (delta_p + delta_q)/2 (per-pixel, ridge sigma), conserving; optional drift.
+  Test: fit seg 1 out of transit, predict seg 4 (only lambda refitted). chi2/dof seg4:
+  no exchange 816 -> constant kappa 133 -> kappa(c) deg 1 94 -> deg 2 75 (best; drift 91).
+  Per-pixel delta (with per-pixel a2): 3-5 group pixels improve (34 -> 19 at 5 groups) but the
+  2-group pixels and the depths break (bins - SOSS rms 1351-8012 ppm); row-neighbour deltas are
+  prior-only everywhere. Shared a2 + per-pixel delta: 387 at best (exchange cannot replace a2).
+  Bins - SOSS rms 0.86-1.70 um not improved by any (247 no exchange, 239-265 smooth kappa).
+- Quadratic term per row (c2/c1 x 1e4, 5 groups): CRDS +0.05 uniform; self, no exchange:
+  row 15 +0.01, 14 0.00, 13 -0.03, 16 -0.07 (ramps accelerate: charge arriving); with kappa(c)
+  rows 13/16 flip to +0.24/+0.19: the exchange overshoots and a2 compensates, so the wings do
+  not become CRDS-like. Faint row 18 -1.4, reproducible seg 1/4: unexplained (zero point?).
+  Figures results/prism_exchange_{none,pixel_a2,shared_a2}_{maps,charge}.png.
