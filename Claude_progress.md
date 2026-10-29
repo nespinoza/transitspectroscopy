@@ -1317,3 +1317,16 @@ arriving and moving).
   per-row non-linearity absorbs the spill. Smooth fields (4 rows, 20-40 columns): eta
   0.43-0.46, closer to the data, but chi2 5000-50000 and bins rms 4300-18600 ppm. Knots s
   reaches ~0.65 already 2 kDN below full well: degenerate with classical non-linearity.
+
+User: break the non-linearity / migration degeneracy with PRISM TSOs of other brightness
+(programs of nespinoza/jwhighlights f2/documents/Cycle{1,2,3}.csv), keeping only compact ramps.
+- validation/prism_multi/prism_levels.py (+ _fetch.sh): seg001 of each candidate, first 300
+  integrations, superbias + background rows. Peak DN in group 0 / last group (all peak at
+  columns ~105-108, row 15): HATS-72 (5924 o10, J 10.42, 3 groups) 34.5k / 57.6k; WASP-39
+  28.8k / 57.8k; PH2 (3235 o1, J 11.50, 6 groups) 14.0k / 57.6k; TOI-3714 (3171 o13, J 11.74,
+  4 groups) 10.9k / 39k; Kepler-51 (2454 o1, J 13.56, 17 groups) ~1.8k per group / ~34k.
+  Row 14 column 125 is a hot pixel in all.
+- [x] prism_reduce_ramps.py: CRDS superbias/mask/saturation, background rows, crop rows 8-23 x
+  columns 16-335, median per 20 integrations (all groups). Reproduces joint_cube.npy exactly
+  on WASP-39 seg001 (max |diff| 0 DN); 36 MB per segment.
+- [ ] prism_reduce_all.sh: all segments, one download at a time (running).
