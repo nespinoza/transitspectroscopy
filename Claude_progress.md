@@ -1264,3 +1264,18 @@ linear/quadratic terms and of the exchange coefficients.
   rows 13/16 flip to +0.24/+0.19: the exchange overshoots and a2 compensates, so the wings do
   not become CRDS-like. Faint row 18 -1.4, reproducible seg 1/4: unexplained (zero point?).
   Figures results/prism_exchange_{none,pixel_a2,shared_a2}_{maps,charge}.png.
+
+User: no groups cut; degree-4 Chebyshev per pixel with coefficients a GP over position, charge
+migration (all 8 neighbours) with coefficients a GP over position and charge level.
+- [x] wasp39_gp_charge_model.py: Hilbert-space GPs (sines; prior = spectral density), fixed
+  effects A_j and B_o,n c^n, lambda profiled; 5772 parameters; hyperparameters by coordinate
+  search on held-out pixels (1 in 5, segment 1). Optional passes driving the exchange with
+  lambda of the previous pass; 'kept' option fits only the groups of wasp39_truncation.py.
+- All 5 groups, pass 1: held-out 13040, seg4 from seg1: 5-group pixels 134, cut pixels 4354
+  (no migration: 502001); rows 13-16 of the filled columns at ~100-250 sigma, row 18 ~90.
+  Bins - SOSS rms 3559 ppm (CRDS cut: 309). Passes 2-4 (lambda rates) worse, no convergence.
+  kappa fields of order +-1, both signs: absorbing misfit, not physical.
+- Kept groups: held-out 106, seg4 from seg1 86 (5 groups 43, cut 183): comparable to per-pixel
+  a2 + kappa(c) (75; 34). Bins rms: GP + GP 491, GP no migration 325, shared + kappa(c) 208,
+  CRDS cut 309. Ramp chi2 and depth scatter do not rank the models alike.
+  Figures results/prism_gp_charge_{all,kept}_maps.png.
