@@ -1179,3 +1179,24 @@ User: the PRISM transmission spectrum has very low precision; fix that.
   2.06-2.84 +144 +- 26, chi2 30/19. results/spectrum_prism_soss_precise.png, prism_precision.*,
   prism_spectrum_best{,_ld,_wide}.npz, soss_spectrum_self_{ld,wide}_order?.npz,
   prism_extraction_choice.json.
+
+## WASP-39 b PRISM: self non-linearity up to the actual full well (2026-10-28)
+
+User: CRDS saturation is where the CRDS linearity stops fitting, not full well; fit the
+non-linearity of those pixels up to the actual full well with higher-degree polynomials
+instead of masking them; show ramps with the fits.
+- [x] wasp39_fullwell_ramps.py: mean raw ramps of segment 1 (5200 integrations, all groups, no
+  DQ, outliers rejected) minus superbias. Actual full well ~55.5 kDN above bias in every pixel
+  (raw plateau 61-64.5 kDN); CRDS thresholds of those pixels 46-54 kDN. Only row 15 (the trace
+  peak) fills (columns 68-134, at group 2 or 3). Of the 270 masked core pixels, 165 never
+  cross the CRDS threshold in the mean ramp; 46 cross it without filling.
+- [x] Charge moves to the neighbours as a pixel fills (rows 14/16 ramps steepen, row 15
+  flattens, even at 15 kDN in columns that never fill), and once a pixel is full its charge
+  spills up to ~5 rows and ~10 columns (along row 15 too). Fits only work with the groups
+  after any pixel within 6 rows / 10 columns is full removed; then no clean group is above
+  the CRDS threshold (0 of 38 groups between threshold and full well).
+- [x] wasp39_fullwell_fit.py (held-out columns): per-pixel cubic chi2/dof 7.4/28/3.0 (rows
+  14/15/16); row 15 needs a degree-4 term: per-pixel a2, a3 + row-shared a4 7.6 (6.4 with
+  a5); per-pixel a2 + row-shared a3, a4 13.9 (0.07% of the rate); no gain above degree 4-5.
+  Shared-only curves fail (row 14 1380, row 15 185, row 16 165): ramp shape depends on the
+  pixel. results/fullwell_ramps.png, fullwell_fit.{json,npz,log}.
