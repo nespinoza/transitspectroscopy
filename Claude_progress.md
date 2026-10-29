@@ -1293,3 +1293,27 @@ User: add the overflow term (all groups) and re-run.
   Overflow without migration: s 0.30-0.71 (rises toward 1 but fits far worse).
   5-group pixels reach at most 43.3 kDN out of transit, so the 45 kDN knot does not touch
   them: the 1.70-2.06 um degradation is not that knot.
+
+User: constrained overflow (s monotonic 0 -> 1, spill >= 0) and product form by alternating
+solves; look for physical models in the literature (group cut is unphysical: photons keep
+arriving and moving).
+- Literature: Hirata & Choi 2020 (PASP 132, 014501; BFE as effective-area change
+  A = A0[1 + sum a Q], sum a = 0 conserves charge), Plazas et al. 2018 (H2RG BFE: depletion
+  region shrinks with accumulated charge), Zengilowski et al. 2021 (JATIS 7, 026002: blooming,
+  a saturated H2RG pixel shares > 60% of its photocurrent with neighbours), Gasman et al. 2026
+  (arXiv 2607.29438, METIS: migration set by charge relative to well depth, mostly direct
+  neighbours), Goudfrooij et al. 2024 (PASP 136, 014503: JWST charge_migration step flags
+  groups above 25k ADU in NIRISS: a group cut).
+- Model-free (wasp39_blooming_figure.py, results/prism_blooming_conservation.png): columns
+  100-115, row 15 stops collecting by group 3; rows 14/16 gain ~220k DN/group of its ~434k;
+  the column sum (rows 9-21) drops to 0.75 of group 0 (0.94 where nothing fills): ~60-70% of
+  the blocked charge is collected by neighbours, the rest is not seen.
+- [x] wasp39_blooming_model.py: own collection lambda (1 - s), incoming sum_off c_off
+  lambda_q s_q with c >= 0, eta = sum c <= 1; s 'fill' (time fraction full, no parameters)
+  or 'knots' (monotonic in counts minus each pixel's full well, sigma >= 0, sum 1);
+  alternating bounded QPs with the GP block solved analytically (Schur complement).
+  GP hyperparameters of the previous search (row length 0.5 px): eta 0.10-0.15 (fill / knots),
+  seg4 cut pixels 6286 / 12740, bins rms 14608 / 4879 (none: 8592; 5150). The flexible
+  per-row non-linearity absorbs the spill. Smooth fields (4 rows, 20-40 columns): eta
+  0.43-0.46, closer to the data, but chi2 5000-50000 and bins rms 4300-18600 ppm. Knots s
+  reaches ~0.65 already 2 kDN below full well: degenerate with classical non-linearity.
