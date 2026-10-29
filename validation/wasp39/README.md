@@ -108,6 +108,66 @@ The fixes:
   modes went down, but chi2 went up, because the errors shrank more than the disagreement.
   Residual differences of a few hundred ppm remain in the saturated range.
 
+## PRISM saturated range: keep the core, cut groups instead of masking pixels
+
+The CRDS saturation flag is not the full well. In segment 1, the counts flatten at about 55.5
+kDN above bias in every pixel, while the CRDS thresholds of those pixels are 46-54 kDN. Only
+the trace peak (row 15, columns 68-134) actually fills, at group 2 or 3. Of the 270 masked
+core pixels, 165 never cross the CRDS threshold in the mean ramp.
+
+![Self non-linearity up to the actual full well](results/fullwell_ramps.png)
+
+**Degree of the self correction** (`wasp39_fullwell_ramps.py`, `wasp39_fullwell_fit.py`,
+`wasp39_fullwell_figure.py`; held-out columns):
+- A pixel has 5 groups, so a per-pixel polynomial is at most cubic. That is enough next to the
+  peak (chi2/dof 7.4 and 3.0 in rows 14 and 16), not on it (28 in row 15).
+- Row 15 needs degree 4: a row-shared a4 on top of the per-pixel cubic gives 7.6; per-pixel a2
+  plus row-shared a3 and a4 gives 13.9 (residuals 0.07% of the rate). Degrees above 4 do not
+  help.
+- A curve shared by all pixels fails at any degree (chi2/dof 165-1400): as a pixel fills, charge
+  moves to its neighbours (the peak flattens, rows 14 and 16 steepen, even at 15 kDN), so the
+  ramp shape depends on the pixel's place in the trace profile.
+
+**Charge spill.** Once a pixel is full, its charge spills to pixels up to about 5 rows and 10
+columns away, including along row 15; pixel (16,100) speeds up by 90-450% after its neighbour
+fills. No function of a pixel's own counts describes this, so the groups read after any pixel
+within 6 rows and 10 columns is full cannot be used. With that cut, no clean group is left
+above any CRDS threshold: the extra range between the CRDS threshold and the full well is
+always read after a spill.
+
+**Group cut** (`wasp39_truncation.py`, `wasp39_stage1.py <...> <groups.npy>`). Every pixel keeps
+the groups read before any pixel within 6 rows and 10 columns of it is full (1168 pixels,
+columns 58-144; 637 keep 2 groups, 391 keep 3, 140 keep 4), the same in all integrations. The
+CRDS saturation step is skipped.
+
+- **Precision:** median depth errors below 2.06 um drop from 128 to 47 ppm. The masked
+  extraction kept only 4-6% of the flux there.
+- **Linearity of the cut pixels:** with the degree-4 self correction (`wasp39_quartic.py`), the
+  2-group columns (0.9-1.67 um) come out 150-920 ppm too deep (PRISM - SOSS +319 +- 10 ppm below
+  2.06 um). Depths per pixel from the raw groups show why: the rows next to the peak are 2-3k
+  ppm too deep, because the charge they receive from the peak depends on the peak's brightness,
+  which a correction in their own counts cannot follow with 2 groups. The column sum conserves
+  the charge that moves, if every pixel gets only a classical (per-pixel) correction: the cut
+  pixels take the CRDS correction, the others keep the self correction.
+- **Every pixel counts:** dropping a pixel next to the peak breaks that conservation. In the cut
+  region, pixels flagged TELEGRAPH, OTHER_BAD_PIXEL or UNRELIABLE_BIAS/SLOPE (but not DO_NOT_USE)
+  are kept (`WASP39_KEEP_BAD`); (16,106) and (14,129) had made their bins 600-1300 ppm too
+  shallow.
+
+| PRISM - SOSS, < 2.06 um (fixed LD) | PRISM error | mean | rms | chi2 / 36 |
+|---|---|---|---|---|
+| core +-1 row masked (before) | 128 | +15 +- 17 | 337 | 233 |
+| group cut, degree-4 self | 48 | +319 +- 10 | 263 | 1584 |
+| group cut, CRDS in the cut region | 47 | +32 +- 10 | 235 | 528 |
+| **... and flagged pixels kept** | **47** | **+63 +- 10** | **170** | **333** |
+
+In 0.08 um bins, PRISM - SOSS has an rms of 117 ppm (272 masked) for a median error of 45 ppm
+(92): adjacent 0.04 um bins partly anti-correlate (e.g. 1.18 and 1.21 um, +411 and -386 ppm),
+as charge also moves between columns. Above 2.06 um, where nothing changed, the two modes differ
+with chi2 56 for 19 bins.
+
+![PRISM with the group cut vs SOSS](results/spectrum_prism_soss_groupcut.png)
+
 ## Pipeline choices and caveats
 
 - **Stage 1:** package flow (`ts.jwst.load`, `detector_calibration` with TSO jump, `fit_ramps`
@@ -155,6 +215,9 @@ The fixes:
 | `results/prism_vs_soss.*`, `results/prism_followups*.*` | Comparisons (figures and JSON) |
 | `results/prism_self_linearity.npz`, `results/prism_global_linearity.npz` | PRISM self fit (with mean ramps) and the shared correction |
 | `results/saturation_mask_*.npy` | The two masks |
+| `wasp39_fullwell_ramps.py`, `wasp39_fullwell_fit.py`, `wasp39_fullwell_figure.py` | Mean ramps up to the actual full well; fits by degree; figure |
+| `wasp39_truncation.py`, `wasp39_quartic.py` | Groups kept per pixel and their degree-4 self correction |
+| `results/fullwell_*`, `results/prism_trunc*` | Full-well fits, groups kept, coefficients, extraction choice |
 
 ## Reproduce
 
@@ -173,6 +236,25 @@ python validation/wasp39/wasp39_select.py validation/runs/wasp39/prism spec_self
     ,r6,r4,r3,opt validation/runs/wasp39/prism/spec_self_grow1_best choice.json
 python validation/wasp39/wasp39_compare.py validation/runs/wasp39 out.png out.json \
     crds self self_core self_grow1 hybrid
+```
+
+Group cut (after the self fit above; segment 1 mean ramps; `R=validation/runs/wasp39/prism`,
+`D=validation/data/wasp39_prism`, `C=~/crds_cache/references/jwst/nirspec`):
+
+```sh
+python validation/wasp39/wasp39_fullwell_ramps.py $D/jw01366004001_04101_00001-seg001_nrs1_uncal.fits \
+    $C/jwst_nirspec_superbias_0299.fits $C/jwst_nirspec_saturation_0028.fits $R/fullwell_ramps_seg001.npz
+python validation/wasp39/wasp39_truncation.py $R/fullwell_ramps_seg001.npz $R/self_linearity.npz \
+    $R/trunc_linearity.npz $R/trunc_groups.npy
+# trunccrds_linearity.npz: self_linearity.npz with the pixels of trunc_groups.npy < 5 set to NaN
+export WASP39_KEEP_BAD=$R/trunc_groups.npy
+bash validation/wasp39/wasp39_prism.sh trunccrds $R/trunccrds_linearity.npz $R/trunc_groups.npy
+# spec_trunccrds_none_seg*.npz: links to spec_trunccrds_seg*.npz; saturation_mask_none.npy: all False
+bash validation/wasp39/wasp39_prism_extractions.sh trunccrds none
+python validation/wasp39/wasp39_select.py $R spec_trunccrds_none ,r6,r4,r3,opt $R/spec_trunccrds_best choice.json
+python validation/wasp39/wasp39_spectrum.py prism $R/spectrum_trunccrds_best_ld.npz \
+    $R/spec_trunccrds_best_seg00{1,2,3,4}.npz --edges 0.60,0.64,...,5.32 --skip 1000 \
+    --ld $R/spectrum_best_wide.npz
 ```
 
 `wasp39_soss.sh` runs the SOSS self fit, stage 1 and box extraction. The spectra used here come

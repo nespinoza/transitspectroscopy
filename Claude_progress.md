@@ -1200,3 +1200,22 @@ instead of masking them; show ramps with the fits.
   a5); per-pixel a2 + row-shared a3, a4 13.9 (0.07% of the rate); no gain above degree 4-5.
   Shared-only curves fail (row 14 1380, row 15 185, row 16 165): ramp shape depends on the
   pixel. results/fullwell_ramps.png, fullwell_fit.{json,npz,log}.
+
+## WASP-39 b PRISM: group cut instead of masking (2026-10-28/29)
+
+User: keep the saturated core, cut groups before the spill ("This is the way").
+- [x] wasp39_truncation.py: groups kept per pixel (before any pixel within 6 rows / 10 columns
+  is full; 1168 pixels, columns 58-144, 2/3/4 groups: 637/391/140), CRDS saturation skipped
+  (wasp39_stage1.py 7th argument). Degree-4 self correction of the cut pixels
+  (wasp39_quartic.py, SelfLinearity subclass; the package cubic cannot follow it: local gain
+  off by up to 35%).
+- [x] Degree-4 version: errors 128 -> 48 ppm below 2.06 um, but the 2-group columns are 150-920
+  ppm too deep (PRISM - SOSS +319 +- 10). Per-pixel depths from raw groups 0-1 (scratch test,
+  background rows subtracted): rows 14/16 2-3k ppm too deep (charge from the peak depends on
+  its flux); column sums conserve it with classical corrections only.
+- [x] CRDS for the cut pixels, self elsewhere (trunccrds): +32 +- 10, rms 235, chi2 528/36.
+  Bad-pixel flags (TELEGRAPH, OTHER_BAD_PIXEL, UNRELIABLE_*) of (16,106), (14,129) dropped them
+  and broke the conservation: kept in the cut region (WASP39_KEEP_BAD in wasp39_stage2.py and
+  wasp39_optimal.py): +63 +- 10, rms 170, chi2 333/36; errors 47 ppm. 0.08 um bins: rms 117
+  (masked 272), median error 45 (92). results/spectrum_prism_soss_groupcut.png.
+- Deleted regenerable rates: hybrid, crds, trunc (degree-4) variants.

@@ -19,7 +19,7 @@ npz format of wasp39_stage2.py (times, wavelengths, spectra) for wasp39_spectrum
       <profile.npz> [mask.npy]
 The profile file (P, V, rows, columns) is made from the first segment that runs and reused.
 """
-import sys, glob
+import os, sys, glob
 from pathlib import Path
 import numpy as np
 from astropy.io import fits
@@ -29,6 +29,9 @@ folder, variant, out, reference, profile_file = (Path(sys.argv[1]), sys.argv[2],
 mask = np.load(sys.argv[6]) if len(sys.argv) > 6 else None
 RADIUS, NSIGMA = 10, 5.
 DO_NOT_MASK = 4 | 2  # JUMP_DET, SATURATED
+USABLE = 2**15 | 2**30 | 2**22 | 2**24  # TELEGRAPH, OTHER_BAD_PIXEL, UNRELIABLE_BIAS, _SLOPE
+keep = (np.load(os.environ['WASP39_KEEP_BAD']) < 5 if os.environ.get('WASP39_KEEP_BAD')
+        else None)
 ref = np.load(reference)
 columns, trace, wavelengths = ref['x'], ref['trace'], ref['wavelengths']
 files = sorted(glob.glob(str(folder/f'{variant}_?????.fits')),
@@ -40,6 +43,9 @@ def read(f):
         data = h['SCI'].data[:, :, columns].astype(np.float64)
         dq = h['DQ'].data[:, :, columns]
         times = h['INT_TIMES'].data['int_mid_BJD_TDB'] + 2400000.5
+    if keep is not None:  # as in wasp39_stage2.py (WASP39_KEEP_BAD)
+        usable = keep[None, :, columns] & ((dq & np.uint32(1)) == 0)
+        dq = np.where(usable, dq & ~np.uint32(USABLE), dq)
     valid = np.isfinite(data) & ((dq & ~np.uint32(DO_NOT_MASK)) == 0)
     if mask is not None:
         valid &= ~mask[None, :, columns]

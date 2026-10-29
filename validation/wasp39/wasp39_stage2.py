@@ -9,7 +9,9 @@ static mask, wasp39_saturation_mask.py), its pixels are flagged DO_NOT_USE in ev
   python wasp39_stage2.py <folder> <variant> <first,first,...> <out.npz> [<reference work>
       [<mask.npy>]]
 Environment: WASP39_APERTURE (box half-width, pixels; default the mode's, 10 for PRISM) and
-WASP39_OPTIMAL=1 (optimal extraction; masked pixels get no weight).
+WASP39_OPTIMAL=1 (optimal extraction; masked pixels get no weight); WASP39_KEEP_BAD=<groups.npy>
+(groups kept per pixel, wasp39_truncation.py): in the truncated pixels, the TELEGRAPH,
+OTHER_BAD_PIXEL and UNRELIABLE_BIAS/SLOPE flags are cleared (but for DO_NOT_USE pixels).
 """
 import os, sys, time, shutil, glob
 from pathlib import Path
@@ -46,8 +48,17 @@ rates = [datamodels.open(str(folder/f'{variant}_{f:05d}.fits')) for f in firsts]
 # A rate fitted from the unsaturated groups is valid, but keeps the SATURATED flag, which
 # mask_dq would mask (in the integrations where the pixel saturates, not in the others):
 SATURATED = datamodels.dqflags.pixel['SATURATED']
+# In the region of truncated ramps (wasp39_truncation.py), the extraction must hold all the
+# pixels for the charge that moves between them to cancel: flags of usable pixels are cleared.
+USABLE = np.uint32(sum(datamodels.dqflags.pixel[name] for name in
+                       ('TELEGRAPH', 'OTHER_BAD_PIXEL', 'UNRELIABLE_BIAS', 'UNRELIABLE_SLOPE')))
+keep = (np.load(os.environ['WASP39_KEEP_BAD']) < 5 if os.environ.get('WASP39_KEEP_BAD')
+        else None)
 for r in rates:
     r.dq = np.asarray(r.dq) & ~np.uint32(SATURATED)
+    if keep is not None:
+        usable = keep & ((r.dq & np.uint32(datamodels.dqflags.pixel['DO_NOT_USE'])) == 0)
+        r.dq = np.where(usable, r.dq & ~USABLE, r.dq)
     if mask is not None:
         r.dq = r.dq | np.where(mask, np.uint32(datamodels.dqflags.pixel['DO_NOT_USE']),
                                np.uint32(0))

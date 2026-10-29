@@ -1,10 +1,11 @@
 """WASP-39 b transmission spectrum: SOSS (self correction, joint optimal extraction; order 2
 below 0.84 um, order 1 above) and PRISM (self correction, saturated core and the rows next to
 it masked: 'self_grow1'), with PRISM - SOSS on their common 0.04 um bins.
-  python wasp39_final_figure.py <results folder> <out.png> [<PRISM name> <SOSS name> <label>]
+  python wasp39_final_figure.py <results folder> <out.png> [<PRISM name> <SOSS name> <label>
+      [<PRISM legend>]]
 PRISM and SOSS names select results/prism_spectrum_<name>.npz and
 results/soss_spectrum_<name>_order<o>.npz (default self_grow1 and self); the label goes in the
-PRISM legend.
+PRISM legend (or, if given, the whole PRISM legend).
 """
 import sys
 from pathlib import Path
@@ -17,6 +18,8 @@ results, png = Path(sys.argv[1]), sys.argv[2]
 SATURATION = 2.06
 prism_name, soss_name, label = (sys.argv[3:6] if len(sys.argv) > 5 else
                                 ('self_grow1', 'self', 'box extraction'))
+legend = (sys.argv[6] if len(sys.argv) > 6 else
+          f'NIRSpec PRISM (self linearity, saturated core $\\pm$1 row masked, {label})')
 prism = np.load(results/f'prism_spectrum_{prism_name}.npz')
 orders = {o: np.load(results/f'soss_spectrum_{soss_name}_order{o}.npz') for o in (1, 2)}
 soss_edges = np.concatenate([orders[2]['edges'][:-1], orders[1]['edges'][:-1]])
@@ -35,8 +38,7 @@ fig, (top, bottom) = plt.subplots(2, 1, figsize=(11, 7.5), sharex=True,
                                   gridspec_kw=dict(height_ratios=(2.2, 1)))
 ok = np.isfinite(prism['depth'])
 top.errorbar(prism['centres'][ok], 1e6*prism['depth'][ok], 1e6*prism['error'][ok], fmt='o',
-             ms=3.5, lw=0.8, color='tab:blue', label='NIRSpec PRISM (self linearity, saturated '
-             f'core $\\pm$1 row masked, {label})')
+             ms=3.5, lw=0.8, color='tab:blue', label=legend)
 for o, marker, color in ((1, 'D', 'k'), (2, 's', 'tab:grey')):
     d = orders[o]
     use = np.isfinite(d['depth'])

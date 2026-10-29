@@ -5,10 +5,17 @@ with the CRDS linearity correction or a self correction of given coefficients (v
 'self', or any other name, e.g. 'hybrid'):
   python wasp39_stage1.py <uncal> <folder> <first> <last> crds
   python wasp39_stage1.py <uncal> <folder> <first> <last> <variant> <coefficients.npz>
+  python wasp39_stage1.py <uncal> <folder> <first> <last> <variant> <coefficients.npz>
+      <groups.npy>
   python wasp39_stage1.py <uncal> <folder> <first> <last> fit
 The first two save the rates per integration as <variant>_<first>.fits (variance arrays
 dropped; stage 2 does not use them; one-group ramps kept, suppress_one_group = False); 'fit' runs detector_calibration(self_linearity=True,
 stop_after_fit) and keeps the saved fit (mean ramps and counts) as selffit_<first>.npz.
+
+Coefficients with an 'a4' map are degree-4 corrections (wasp39_quartic.py). With <groups.npy>
+(groups kept per pixel, wasp39_truncation.py), the CRDS saturation step is skipped and the
+later groups of every pixel are flagged SATURATED in all integrations, so that the ramps are
+fitted on the kept groups only.
 
 Only integrations first..last-1 are calibrated (memory). The group 1/f template of a chunk
 holds the median 1/f pattern of its integrations, which stays in the corrected ramps (times
@@ -26,6 +33,8 @@ import _support  # noqa: F401
 os.environ.setdefault('CRDS_PATH', str(Path.home()/'crds_cache'))
 os.environ.setdefault('CRDS_SERVER_URL', 'https://jwst-crds.stsci.edu')
 import transitspectroscopy as ts
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wasp39_quartic import QuarticLinearity
 from transitspectroscopy.core import detector as core_detector
 from stdatamodels.jwst import datamodels
 
@@ -115,7 +124,19 @@ else:
     options = {'parameters': {'ramp_fit': {'suppress_one_group': False}}}
     if variant != 'crds':
         options['self_linearity_coefficients'] = sys.argv[6]
+        with np.load(sys.argv[6]) as coefficients:
+            if 'a4' in coefficients.files:
+                options['self_linearity_coefficients'] = QuarticLinearity.load(sys.argv[6])
+    kept = np.load(sys.argv[7]) if len(sys.argv) > 7 else None
+    if kept is not None:
+        # Groups kept per pixel (wasp39_truncation.py) instead of the CRDS saturation flags:
+        options['parameters']['skip'] = ['saturation']
     dataset.detector_calibration(save=False, **options)
+    if kept is not None:
+        cut = np.arange(dataset.ramps_per_segment[0].groupdq.shape[1])[:, None, None] >= kept
+        for ramp in dataset.ramps_per_segment:
+            ramp.groupdq[:] |= np.where(cut, np.uint8(2), np.uint8(0))[None]  # SATURATED
+        print(f'groups cut in {(kept < cut.shape[0]).sum()} pixels', flush=True)
     dataset.fit_ramps(save=False)
     rateints = dataset.rateints_per_segment[0]
     for array in ('var_poisson', 'var_rnoise', 'var_flat'):
