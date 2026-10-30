@@ -1466,3 +1466,21 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     So the h channel stands in for (a) a nearly full row-15 pixel still collecting some of
     what is refused (hops between partly full pixels in the knee) and (b) a loss that grows
     as the neighbourhood fills; not for transport along the dispersion.
+  - User ruling: horizontal spill stays in the model; add terms instead.
+- [~] Smooth knee (8616bc3): s = 0 below Q_on, Kumaraswamy 1 - (1 - x^a)^b of
+  x = (Q - Q_on)/(F_p - Q_on), Q_on free in 15k..F (Goudfrooij et al. 2023 NIRISS: charge
+  migration from ~20-25 kADU); spill weighted toward neighbours with room (0.01 + 1 - s).
+  - Cold starts, 250 LM iterations, cols 100-112: start Q_on 22k stalls at iteration 5
+    (chi2 ~2.8e9, no improving step); start 53.5k reaches 3.96e6 (still falling, worse than
+    walls 2.70e6): Q_on 49.7k, a 5.96, b 1.00 (bound), i.e. refusal still concentrated in the
+    last ~3 kDN; split row-1 0.14, row+1 0.14, h 0.36, d 0.15, lost 0.21; depths rms 2981.
+  - Warm start from the walls fit (Q_on = F - W, a = b = 1): room weighting alone raises
+    WASP-39 chi2/obs from ~1.2e3 to 4.8e5 (spill redirected). Running 200 iterations each:
+    knee only (ROOM0 1e6, share_kneewarm_room1e6) then knee + room (share_kneewarm_room0.01).
+  - Knee only, warm (share_kneewarm_room1e6, 200 it): chi2+prior ~2.11e6 (walls 2.70e6);
+    chi2/obs K51 34, TOI 124, PH2 681/298, W39 709, H72 835 (walls 29/127/891/390/996/1009).
+    Q_on 52.9k, a 1.74, b 1.00 (bound): refusal starts ~2.5 kDN below F = 55417 (rms 266),
+    curve concave-up. Split row-1 0.09, row+1 0.08, h 0.55, d 0.18, lost 0.10. In-transit
+    chi2/obs 239 (walls 348); depths rms 1219 vs SOSS (walls 919), mean +2663; bins 22.1-25.8k.
+  - Knee + room (ROOM0 0.01), warm: started 3.9e8, stuck ~3.34e7 at it 61 (mu 1e4); stopped.
+    Room-weighted spill rejected.
