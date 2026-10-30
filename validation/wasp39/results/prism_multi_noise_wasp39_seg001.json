@@ -1,0 +1,19 @@
+{
+ "file": "jw01366004001_04101_00001-seg001_nrs1_uncal.fits",
+ "integrations": [
+  1000,
+  5400
+ ],
+ "chunks": 22,
+ "Q_MAX": 20000.0,
+ "read_noise_dn": 7.068638193627944,
+ "read_noise_dark_pixels_dn": 7.205302618720927,
+ "gain_e_per_dn": 1.382362211376914,
+ "gain_ipc_corrected": 1.2190440433043668,
+ "corr_horizontal": 0.03163599177010469,
+ "corr_vertical": 0.02743614096342568,
+ "corr_dark_pixels": 0.006272314848119863,
+ "alpha_estimate": 0.014768033183382594,
+ "n_pixels_fit": 18696,
+ "residual_rms": 0.07503460809054235
+}

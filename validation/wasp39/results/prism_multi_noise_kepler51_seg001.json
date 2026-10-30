@@ -1,0 +1,19 @@
+{
+ "file": "jw02454001001_04101_00001-seg001_nrs1_uncal.fits",
+ "integrations": [
+  0,
+  2600
+ ],
+ "chunks": 13,
+ "Q_MAX": 20000.0,
+ "read_noise_dn": 7.055011842510776,
+ "read_noise_dark_pixels_dn": 7.124582385263493,
+ "gain_e_per_dn": 1.3610429743586183,
+ "gain_ipc_corrected": NaN,
+ "corr_horizontal": 0.02889077134092264,
+ "corr_vertical": NaN,
+ "corr_dark_pixels": 0.00644811932630935,
+ "alpha_estimate": NaN,
+ "n_pixels_fit": 76415,
+ "residual_rms": 0.06798936558902118
+}
