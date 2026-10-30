@@ -1484,3 +1484,12 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     chi2/obs 239 (walls 348); depths rms 1219 vs SOSS (walls 919), mean +2663; bins 22.1-25.8k.
   - Knee + room (ROOM0 0.01), warm: started 3.9e8, stuck ~3.34e7 at it 61 (mu 1e4); stopped.
     Room-weighted spill rejected.
+- [~] Q_on profile (prism_share_model.py arg 10 = fixed Q_on; shape a, b started where the
+  refusal curve best matches the free fit): Q_on 20k / 30k / 40k, warm from
+  share_kneewarm_room1e6, 120 it, running in parallel (share_qfix*).
+- Where the depth offset comes from (knee fit; walls fit is the same): rows 10-12 and 17-20
+  (Q < 6k, detector effects negligible) give pixel depths ~17-29k, row sums 19-25k;
+  row 15 (60% of the flux, full) 22.9k; row 14 (23%) 27.8k, row 16 (7%) 24.9k, row 13 10.6k
+  (columns 102-103, 107 near 0-9k). All rows 23.7k; the excess sits in rows 13/14/16, i.e.
+  the charge moved in and out of the partly full neighbours of row 15 is mis-assigned in
+  transit: row 13 keeps too much, row 14 too little relative to the model.

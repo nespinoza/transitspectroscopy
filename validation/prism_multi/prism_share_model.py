@@ -57,6 +57,7 @@ lambda and bias free per pixel; depth per bin = 1 - sum lambda_in/sum lambda_out
       [last column + 1] [split directions switched off, e.g. h or h,d; - for none]
       [starting Q_on (22000)] [warm start: _fit.npz of a linear-knee (16bb70a) fit; -]
       [room offset ROOM0 (0.01); 1e6 = spill blind to room, as in 16bb70a]
+      [fixed Q_on in DN (profile of the onset); - for free]
       (subarray columns; default all)
 """
 import sys, json, time, glob
@@ -72,6 +73,7 @@ from prism_joint_model import ROWS, COLS, CRDS, RUNS                  # noqa: E4
 from prism_forward_model import shift, depth_bins                     # noqa: E402
 
 U, STEP_DN, CLIP, B0, F_REF, Q_LO, ROOM0 = 6e4, 2500., 5., 0.01, 55400., 15000., 0.01
+Q_ON_FIX = None                                         # knee onset held fixed (DN)
 BLOOM0 = np.array([0.25, 0.25, 0.05, 0.05, 0.4])         # row - 1, row + 1, h, d, lost
 SPLIT_NAMES = ('row-1', 'row+1', 'h', 'd')
 SPLIT_ON = np.ones(5, bool)                               # directions allowed in the split
@@ -338,8 +340,9 @@ class Problem:
         logits = jnp.concatenate([v['bloom_logit'], jnp.zeros(1)]) + jnp.log(BLOOM0)
         bloom = jax.nn.softmax(jnp.where(jnp.asarray(SPLIT_ON), logits, -1e30))
         f_global = F_REF + 1000.*v['full_z']
-        knee = (Q_LO + (f_global - Q_LO)*jax.nn.sigmoid(v['z_on']), 1 + jnp.exp(v['alpha']),
-                1 + jnp.exp(v['beta']))
+        q_on = (Q_LO + (f_global - Q_LO)*jax.nn.sigmoid(v['z_on']) if Q_ON_FIX is None
+                else jnp.asarray(Q_ON_FIX))
+        knee = (q_on, 1 + jnp.exp(v['alpha']), 1 + jnp.exp(v['beta']))
         return b, g, full, knee, bloom
 
     def lam(self, v, t):
@@ -399,10 +402,12 @@ def levenberg_marquardt(problem, theta, iterations, t0, label):
 
 
 def main():
-    global ROOM0
+    global ROOM0, Q_ON_FIX
     directory, prefix = sys.argv[1:3]
     if len(sys.argv) > 9:
         ROOM0 = float(sys.argv[9])
+    if len(sys.argv) > 10 and sys.argv[10] != '-':
+        Q_ON_FIX = float(sys.argv[10])
     iterations = int(sys.argv[3]) if len(sys.argv) > 3 else 60
     col_range = (int(sys.argv[4]), int(sys.argv[5])) if len(sys.argv) > 5 else None
     q_on0 = float(sys.argv[7]) if len(sys.argv) > 7 else 22000.
@@ -428,12 +433,30 @@ def main():
     if len(sys.argv) > 8 and sys.argv[8] != '-':
         # warm start from a linear-knee fit (16bb70a layout: log_width where z_on, alpha,
         # beta now are); the linear knee is Q_on = F - W, a = b = 1
+        # or from a knee fit (same layout)
         old = np.load(sys.argv[8])['theta']
         k = 10*n + 1
         full_g = F_REF + 1000*old[k - 1]
         q_on = full_g - np.exp(old[k])
-        theta = jnp.asarray(np.r_[old[:k], np.log((q_on - Q_LO)/(full_g - q_on)), -5., -5.,
+        theta = jnp.asarray(old if old.size == prob.n_par else
+                            np.r_[old[:k], np.log((q_on - Q_LO)/(full_g - q_on)), -5., -5.,
                                   old[k + 1:]])
+    if Q_ON_FIX is not None:
+        # start the shape (a, b) where the refusal curve best matches the starting one
+        v0 = prob.unpack(theta)
+        full_g = F_REF + 1000*float(v0['full_z'])
+        q = np.linspace(Q_LO, full_g, 400)
+        q_on_free = Q_LO + (full_g - Q_LO)/(1 + np.exp(-float(v0['z_on'])))
+        s0 = np.asarray(refusal(q, full_g, (q_on_free, 1 + np.exp(float(v0['alpha'])),
+                                            1 + np.exp(float(v0['beta'])))))
+        grid = [(al, be) for al in np.linspace(-5, 5, 41) for be in np.linspace(-5, 5, 41)]
+        miss = [np.sum((np.asarray(refusal(q, full_g, (Q_ON_FIX, 1 + np.exp(al),
+                                                        1 + np.exp(be)))) - s0)**2)
+                for al, be in grid]
+        v0['alpha'], v0['beta'] = grid[int(np.argmin(miss))]
+        theta = prob.pack(v0)
+        print(f'fixed Q_on {Q_ON_FIX:.0f}: starting alpha, beta {v0["alpha"]:.2f}, '
+              f'{v0["beta"]:.2f}', flush=True)
     theta = levenberg_marquardt(prob, theta, iterations, t0, 'OOT fit')
     parts = {k: np.asarray(v) for k, v in prob.residuals(theta, split=True).items()}
     chi2 = {t: float(parts[t] @ parts[t])/n_obs[t] for t in DATASETS}
