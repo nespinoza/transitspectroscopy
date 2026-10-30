@@ -20,7 +20,7 @@ P = M.prepare(directory, (int(c_start), int(c_end)))
 fit = np.load(fit_npz)
 prob = M.Problem(P, M.DATASETS)
 v = prob.unpack(jnp.asarray(fit['theta']))
-b, g, full, width, bloom = prob.physical(v)
+b, g, full, knee, bloom = prob.physical(v)
 r0, c0 = P['r0'], P['c0']
 
 # 1. ramps
@@ -31,7 +31,7 @@ fig, axes = plt.subplots(4, 4, figsize=(12, 10), sharex='col')
 for col, t in enumerate(shown):
     n_groups = P['states'][t]['x'].shape[0]
     i_t = M.DATASETS.index(t)
-    x = np.asarray(M.simulate(prob.lam(v, t), b, g, full, width, bloom, n_groups,
+    x = np.asarray(M.simulate(prob.lam(v, t), b, g, full, knee, bloom, n_groups,
                               prob.n_sub[t], v['tau'][i_t]))
     bias = np.asarray(prob.put(jnp.zeros(prob.shape), 60.*v[f'e_bias_{t}']))
     lam = np.asarray(prob.lam(v, t))
