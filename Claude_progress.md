@@ -1434,3 +1434,18 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   1087 ppm (cut on row 15: 240); rows 10-20: 6942 (cut 114). Row 15's per-pixel depths are
   20-27k (right); rows 14 and 16 (full pixels that also receive spill) give -5k to 55k (one
   152k): their own rate and the spill they receive are degenerate. Waiting for the user.
+- [~] Walls (user, 2026-10-30): a full pixel refuses all that reaches it (own photocurrent,
+  spill, shared charge) and hands it on with the spill split; incoming flow solved exactly
+  each evaluation (dense solve, custom_linear_solve; conservation 1e-16; earlier 3-round
+  iteration leaked up to 9%). All arriving charge gets the same wall factor and
+  kept/shared/lost split. Global full well F + 600 DN per pixel; sharing f = 1 - exp(-poly).
+  A "continue straight past the wall" variant was dropped (runs along the saturated row,
+  one round per pixel crossed, ~8 h fit). Columns 100-112, LM 153 iterations (48 min):
+  chi2 2.70e6 (previous spill model 2.07e7). chi2/obs Kepler-51 29, TOI-3714 127, PH2 891 /
+  390, WASP-39 996, HATS-72 1009. F = 55410 (pixel rms 292), W 1755; split row-1 0.076,
+  row+1 0.071, h 0.615, d 0.149, lost 0.089 (horizontal dominates: inside the saturated row the
+  spill walks along it before reaching rows 14/16). Row 13 now over-predicted late in
+  WASP-39/HATS-72 (column 106: model 24k vs data 18k). Depths (A, detector fixed): bins
+  22.6-25.4k, model - SOSS rms 919 ppm (was 6942), mean +2638 (cut 109 / +1625). Per-pixel
+  depths ~19-26k in most pixels; rows 14/16 still scatter 17-47k; row 13 next to full row 14
+  low (-3 to 5k).

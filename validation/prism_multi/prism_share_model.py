@@ -1,25 +1,34 @@
 """Simple forward model of PRISM ramps fitted to out-of-transit data only: per-pixel sharing of
 the photocurrent with the neighbours plus a fraction of it that is never recorded.
 
+Picture: photo-electrons land in a pixel; while it has room it keeps most of them, hands a
+small, charge-dependent fraction to its neighbours (stored charge pushes arriving electrons
+away) and loses a fraction (not recorded). A full pixel is a wall: its stored charge repels
+everything that reaches it, its own photocurrent and whatever its neighbours send, and hands
+it to its own neighbours with the spill split. The spill of a cluster of full pixels thus
+ends on the non-full pixels around the cluster (no charge is kept inside it). Every pixel
+treats all charge arriving at it alike, whatever its origin (photons, sharing or spill).
+
 For every pixel p of the region (compact ramps of prism_reduce_ramps.py; one ring of
 neighbours, not in the likelihood) the recorded charge Q (DN) is integrated from the reset in
-midpoint steps (at most STEP_DN per step for the brightest pixel):
+midpoint steps (at most STEP_DN per step for the brightest pixel). With A_p = lambda_p + I_p
+all that arrives at p (I_p from neighbours):
 
-  dQ_p/dt = (1 - s_p) [lambda_p (1 - T_p) + B_p] + sum_(q h-neighbour) f_h,q L_q/2
-            + sum_(q v-neighbour) f_v,q L_q/2 + sum_(q d-neighbour) f_d,q L_q/4,
-  L_q = (1 - s_q) lambda_q
+  dQ_p/dt = (1 - s_p) A_p (1 - T_p)
+  I_p = sum_off c_off,p-off A_p-off,   c_off,q = s_q spill_off + (1 - s_q) phi_off,q
 
-- full well: s_p = clip(1 - (F_p - Q_p)/W, 0, 1) (F_p per pixel, W global); a full pixel
-  collects none of what reaches it. What it cannot hold, s_p (lambda_p + B_p), is split
-  (one global simplex): w_(row-1) to row - 1, w_(row+1) to row + 1, w_h/2 to each
-  horizontal and w_d/4 to each diagonal neighbour, w_lost never recorded. B_p is what reaches
-  p from its full neighbours; a full neighbour passes it on (fixed-point, BLOOM_ITER rounds),
-  so charge can cascade over two rows.
-
-- f_o,p = b_o1,p u_p + b_o2,p u_p^2 >= 0 (o = h, v, d; u = Q_p/U): the fraction of the pixel's
-  (not blocked) photocurrent collected by its two horizontal, two vertical or four diagonal neighbours
-  (shared equally), growing with the pixel's own charge. A constant part is not identifiable
-  (the lambda map absorbs it), so the fractions vanish at Q = 0.
+(the steady state of the flow, solved exactly at every evaluation: a linear system over the
+pixels of the window).
+- wall: s_p = clip(1 - (F_p - Q_p)/W, 0, 1); a pixel accepts (1 - s_p) of what arrives and
+  sends the rest on with one global split: row - 1, row + 1, horizontal (w_h/2 each), diagonal
+  (w_d/4 each), w_lost never recorded. F_p = F + 600 e_p: one full well for all pixels, with
+  a small per-pixel offset (prior e_p ~ N(0, 1); plateaus scatter by ~565 DN and repeat between
+  datasets to ~60 DN). W: width of the knee (soft turn-off of the photodiode near zero bias,
+  plus the averaging of integrations in the medians).
+- sharing: phi_off,p = f_o,p/n_o of the accepted charge goes to each neighbour of orientation
+  o (n_h = n_v = 2, n_d = 4), f_o,p = 1 - exp(-(b_o1,p u_p + b_o2,p u_p^2)) in [0, 1)
+  (u = Q_p/U; ~ b_o1 u + b_o2 u^2 when small). A constant part is not identifiable (the
+  lambda map absorbs it), so the fractions vanish at Q = 0.
 - f_g,p = clip(g1 u + g2 u^2 + g3 u^3, 0, 1): the fraction never recorded ("ghost"), per pixel
   (initial: CRDS linearity, 1 - 1/crds'(Q)). For the mean ramps a lost fraction and a read-out
   non-linearity are the same thing (both give x(lambda t) of one pixel), so there is no
@@ -27,7 +36,7 @@ midpoint steps (at most STEP_DN per step for the brightest pixel):
 - T_p = f_h + f_v + f_d + f_g; where T_p > 1 all fractions are divided by T_p (nothing stays).
 - recorded counts x = Q + b_dp (bias residual per pixel and dataset); group 0 lasts
   (1 + tau_d) group times.
-Charge is conserved by the sharing terms; only f_g and w_lost remove it.
+Charge is conserved: only f_g, w_lost and the edge of the region remove it.
 Data: median ramps of the out-of-transit blocks (OOT) of Kepler-51, TOI-3714, PH2 (two
 exposures), WASP-39 b and HATS-72. Likelihood: increments of all groups (x_0 for group 0),
 Gaussian with the empirical covariance of each pixel's increments over the blocks (variance and
@@ -52,10 +61,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prism_joint_model import ROWS, COLS, CRDS, RUNS                  # noqa: E402
 from prism_forward_model import shift, depth_bins                     # noqa: E402
 
-U, STEP_DN, CLIP, B0, BLOOM_ITER = 6e4, 2500., 5., 0.01, 3
+U, STEP_DN, CLIP, B0, F_REF = 6e4, 2500., 5., 0.01, 55400.
 BLOOM0 = np.array([0.25, 0.25, 0.05, 0.05, 0.4])         # row - 1, row + 1, h, d, lost
-NEIGHBOURS = [((0, -1), 0, 0.5), ((0, 1), 0, 0.5), ((-1, 0), 1, 0.5), ((1, 0), 1, 0.5),
-              ((-1, -1), 2, 0.25), ((-1, 1), 2, 0.25), ((1, -1), 2, 0.25), ((1, 1), 2, 0.25)]
+# directions (dy, dx), orientation (h 0, v 1, d 2), share per neighbour, spill index
+DIRECTIONS = [((-1, 0), 1, 0.5, 0), ((1, 0), 1, 0.5, 1), ((0, -1), 0, 0.5, 2),
+              ((0, 1), 0, 0.5, 2), ((-1, -1), 2, 0.25, 3), ((-1, 1), 2, 0.25, 3),
+              ((1, -1), 2, 0.25, 3), ((1, 1), 2, 0.25, 3)]
 # out-of-transit integrations (first_int of the blocks) per dataset: file pattern, ranges
 OOT = {'kepler51': ('kepler51_04101', [(500, 4800), (10300, 10700)]),
        'toi3714': ('toi3714_04101', [(500, 5500), (11000, 16700)]),
@@ -184,27 +195,47 @@ def prepare(directory, col_range=None):
 def simulate(lam, b, g, full, width, bloom, n_groups, n_sub, tau):
     """Recorded counts (without bias) at the end of each group (groups, rows, columns).
     b (3, 2, rows, columns): sharing coefficients per orientation; g (3, rows, columns);
-    bloom (5,): w_(row-1), w_(row+1), w_h, w_d, w_lost."""
-    spill = [((-1, 0), bloom[0]), ((1, 0), bloom[1])]           # offset (dy, dx) of target
-    spill += [((0, dx), bloom[2]/2) for dx in (-1, 1)]
-    spill += [((dy, dx), bloom[3]/4) for dy in (-1, 1) for dx in (-1, 1)]
+    bloom (5,): w_(row-1), w_(row+1), w_h, w_d, w_lost.
+    What arrives at p, A_p = lambda_p + I_p, leaves it towards neighbour p + off as
+    c_off,p A_p, c_off,p = s_p spill_off + (1 - s_p) phi_off,p; the incoming I solves
+    (1 - C) I = C lambda exactly (dense solve over the window, implicit derivatives)."""
+    shape = lam.shape
+    n = lam.size
+    spill = jnp.stack([bloom[i]*w*2 if i < 2 else bloom[i]*w
+                       for (_, _, w, i) in DIRECTIONS])         # row +-1: whole share each
+    rows, cols = np.indices(shape)
+    links = []                                                 # (sources, targets) per offset
+    for (dy, dx), _, _, _ in DIRECTIONS:
+        ok = ((rows + dy >= 0) & (rows + dy < shape[0]) & (cols + dx >= 0)
+              & (cols + dx < shape[1])).ravel()
+        src = np.nonzero(ok)[0]
+        links.append((src, src + dy*shape[1] + dx))
+
+    def flow(c, lam):
+        """Incoming charge I with I = C (lam + I); c (8, rows, columns)."""
+        def apply(v):
+            return sum(shift(c[i]*v, dy, dx) for i, ((dy, dx), _, _, _)
+                       in enumerate(DIRECTIONS))
+
+        def solve(matvec, rhs):
+            c0 = jax.lax.stop_gradient(c)
+            C = jnp.zeros((n, n))
+            for i, (src, tgt) in enumerate(links):
+                C = C.at[tgt, src].add(c0[i].ravel()[src])
+            return jnp.linalg.solve(jnp.eye(n) - C, rhs.ravel()).reshape(shape)
+
+        return jax.lax.custom_linear_solve(lambda v: v - apply(v), apply(lam), solve)
 
     def rate(q):
         u = q/U
         s = jnp.clip(1 - (full - q)/width, 0., 1.)
-        incoming = jnp.zeros_like(q)
-        for _ in range(BLOOM_ITER):
-            blocked = s*(lam + incoming)
-            incoming = sum(w*shift(blocked, dy, dx) for (dy, dx), w in spill)
         f_g = jnp.clip(g[0]*u + g[1]*u**2 + g[2]*u**3, 0., 1.)
-        f = [jnp.maximum(b[o, 0]*u + b[o, 1]*u**2, 0.) for o in range(3)]
+        f = [1 - jnp.exp(-jnp.maximum(b[o, 0]*u + b[o, 1]*u**2, 0.)) for o in range(3)]
         total = f[0] + f[1] + f[2] + f_g
         norm = jnp.maximum(total, 1.)
-        own = (1 - s)*lam
-        dq = own*(1 - total/norm) + (1 - s)*incoming
-        for (dy, dx), o, w in NEIGHBOURS:
-            dq = dq + w*shift(f[o]/norm*own, dy, dx)       # from the neighbour at -(dy, dx)
-        return dq
+        c = jnp.stack([s*spill[i] + (1 - s)*f[o]/norm*w
+                       for i, (_, o, w, _) in enumerate(DIRECTIONS)])
+        return (1 - s)*(lam + flow(c, lam))*(1 - total/norm)
 
     def group(q, dt):
         def step(q, _):
@@ -224,7 +255,8 @@ class Problem:
     a function of one parameter vector. Parameters (n = pixels in the likelihood):
     b_log (3, 2, n): b = B0 exp(b_log), prior b_log ~ N(0, 1.5); bloom_logit (4,): softmax of
     (logits + log BLOOM0[:4], log BLOOM0[4]), prior N(0, 2); e_g (3, n): g = CRDS ghost +
-    0.2 e_g; e_full (n): F + 3000 e_full; log_width: N(log 1500, 1); tau (datasets): N(0, 0.1);
+    0.2 e_g; full_z: F = F_REF + 1000 full_z, N(0, 3); e_full (n): F_p = F + 600 e_full;
+    log_width: N(log 1500, 1); tau (datasets): N(0, 0.1);
     per dataset e_lam (n): lambda_0 (1 + 0.01 e_lam), N(0, 30); e_bias (n): 60 e_bias, N(0, 1).
     With detector (a dict of the first five), only tau, e_lam and e_bias are free."""
 
@@ -247,6 +279,7 @@ class Problem:
         self.ghost0 = jnp.asarray(np.moveaxis(P['ghost'], -1, 0))
         self.full0 = jnp.asarray(P['full'])
         sizes = [] if detector else [('b_log', (3, 2, n)), ('e_g', (3, n)), ('e_full', (n,)),
+                                     ('full_z', ()),
                                      ('log_width', ()), ('bloom_logit', (4,))]
         sizes += [('tau', (len(datasets),))]
         sizes += [(f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
@@ -275,7 +308,7 @@ class Problem:
             B0*jnp.exp(v['b_log'])).reshape((3, 2) + self.shape)
         g = jnp.stack([self.put(self.ghost0[k], self.ghost0[k].ravel()[self.idx]
                                 + 0.2*v['e_g'][k]) for k in range(3)])
-        full = self.put(self.full0, self.full0.ravel()[self.idx] + 3000.*v['e_full'])
+        full = F_REF + 1000.*v['full_z'] + self.put(self.full0 - F_REF, 600.*v['e_full'])
         bloom = jax.nn.softmax(jnp.concatenate([v['bloom_logit'], jnp.zeros(1)])
                                + jnp.log(BLOOM0))
         return b, g, full, jnp.exp(v['log_width']), bloom
@@ -299,6 +332,7 @@ class Problem:
             v[f'e_bias_{t}'] for t in self.datasets]
         if not self.detector:
             prior += [v['b_log'].ravel()/1.5, v['bloom_logit']/2, v['e_g'].ravel(), v['e_full'],
+                      jnp.atleast_1d(v['full_z'])/3,
                       jnp.atleast_1d(v['log_width'] - np.log(1500.))]
         parts['prior'] = jnp.concatenate(prior)
         return parts if split else jnp.concatenate(list(parts.values()))
@@ -348,7 +382,8 @@ def main():
           flush=True)
     prob = Problem(P, DATASETS)
     n = prob.n
-    start = {'b_log': jnp.zeros((3, 2, n)), 'e_g': jnp.zeros((3, n)), 'e_full': jnp.zeros(n),
+    start = {'b_log': jnp.zeros((3, 2, n)), 'e_g': jnp.zeros((3, n)), 'full_z': 0.,
+             'e_full': jnp.asarray((P['full'].ravel()[prob.idx] - F_REF)/600.),
              'log_width': jnp.log(1500.), 'bloom_logit': jnp.zeros(4),
              'tau': jnp.zeros(len(DATASETS))}
     start.update({f'e_{k}_{t}': jnp.zeros(n) for k in ('lam', 'bias') for t in DATASETS})
@@ -364,10 +399,13 @@ def main():
     print('sharing b (h, v, d x u, u^2): median', np.median(b_use, -1).round(4).tolist(),
           '; 10-90th percentiles', np.percentile(b_use, [10, 90], -1).round(4).tolist(),
           f'; bloom (row-1, row+1, h, d, lost) {np.asarray(bloom).round(3).tolist()}'
-          f'; width {float(width):.0f}; tau {np.asarray(v["tau"]).round(3).tolist()}',
+          f"; full well {F_REF + 1000*float(v['full_z']):.0f} (per pixel rms "
+          f"{600*float(np.std(v['e_full'])):.0f}); width {float(width):.0f}; tau "
+          f"{np.asarray(v['tau']).round(3).tolist()}",
           flush=True)
     # WASP-39 b in transit (flat bottom), detector fixed: lambda, bias, tau free
-    detector = {k: v[k] for k in ('b_log', 'e_g', 'e_full', 'log_width', 'bloom_logit')}
+    detector = {k: v[k] for k in ('b_log', 'e_g', 'e_full', 'full_z', 'log_width',
+                                  'bloom_logit')}
     prob_in = Problem(P, ('wasp39_in',), detector)
     start_in = {'tau': v['tau'][DATASETS.index('wasp39')][None],
                 'e_lam_wasp39_in': v['e_lam_wasp39'] - 2.0, 'e_bias_wasp39_in': v['e_bias_wasp39']}
@@ -400,6 +438,8 @@ def main():
                    chi2_per_obs=chi2, chi2_per_obs_group=chi2_group,
                    b_median=np.median(b_use, -1).tolist(), width=float(width),
                    bloom=np.asarray(bloom).tolist(),
+                   full_well=F_REF + 1000*float(v['full_z']),
+                   full_well_pixel_rms=600*float(np.std(v['e_full'])),
                    tau=np.asarray(v['tau']).tolist(), chi2_in=chi2_in, depths=depths)
     json.dump(results, open(f'{prefix}.json', 'w'), indent=1)
     np.savez_compressed(f'{prefix}_fit.npz', theta=np.asarray(theta),
