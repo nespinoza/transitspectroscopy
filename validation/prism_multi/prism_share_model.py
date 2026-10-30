@@ -47,7 +47,8 @@ forward mode; L-BFGS stalls on this steep, badly conditioned chi2).
 After the fit: WASP-39 b in transit (flat bottom) with every detector parameter fixed, only
 lambda and bias free per pixel; depth per bin = 1 - sum lambda_in/sum lambda_out.
   python prism_share_model.py <ramps dir> <out prefix> [iterations (60)] [first column]
-      [last column + 1]   (subarray columns; default all)
+      [last column + 1] [split directions switched off, e.g. h or h,d]
+      (subarray columns; default all)
 """
 import sys, json, time, glob
 from pathlib import Path
@@ -63,6 +64,8 @@ from prism_forward_model import shift, depth_bins                     # noqa: E4
 
 U, STEP_DN, CLIP, B0, F_REF = 6e4, 2500., 5., 0.01, 55400.
 BLOOM0 = np.array([0.25, 0.25, 0.05, 0.05, 0.4])         # row - 1, row + 1, h, d, lost
+SPLIT_NAMES = ('row-1', 'row+1', 'h', 'd')
+SPLIT_ON = np.ones(5, bool)                               # directions allowed in the split
 # directions (dy, dx), orientation (h 0, v 1, d 2), share per neighbour, spill index
 DIRECTIONS = [((-1, 0), 1, 0.5, 0), ((1, 0), 1, 0.5, 1), ((0, -1), 0, 0.5, 2),
               ((0, 1), 0, 0.5, 2), ((-1, -1), 2, 0.25, 3), ((-1, 1), 2, 0.25, 3),
@@ -309,8 +312,8 @@ class Problem:
         g = jnp.stack([self.put(self.ghost0[k], self.ghost0[k].ravel()[self.idx]
                                 + 0.2*v['e_g'][k]) for k in range(3)])
         full = F_REF + 1000.*v['full_z'] + self.put(self.full0 - F_REF, 600.*v['e_full'])
-        bloom = jax.nn.softmax(jnp.concatenate([v['bloom_logit'], jnp.zeros(1)])
-                               + jnp.log(BLOOM0))
+        logits = jnp.concatenate([v['bloom_logit'], jnp.zeros(1)]) + jnp.log(BLOOM0)
+        bloom = jax.nn.softmax(jnp.where(jnp.asarray(SPLIT_ON), logits, -1e30))
         return b, g, full, jnp.exp(v['log_width']), bloom
 
     def lam(self, v, t):
@@ -373,6 +376,9 @@ def main():
     directory, prefix = sys.argv[1:3]
     iterations = int(sys.argv[3]) if len(sys.argv) > 3 else 60
     col_range = (int(sys.argv[4]), int(sys.argv[5])) if len(sys.argv) > 5 else None
+    if len(sys.argv) > 6:
+        for name in sys.argv[6].split(','):
+            SPLIT_ON[SPLIT_NAMES.index(name)] = False
     t0 = time.time()
     P = prepare(directory, col_range)
     use = P['use']
@@ -432,6 +438,7 @@ def main():
     for row in depths['table']:
         print('   ', {k: round(x) if k != 'bin' else x for k, x in row.items()}, flush=True)
     results = dict(settings=dict(U=U, STEP_DN=STEP_DN, CLIP=CLIP, B0=B0, OOT=OOT,
+                                 split_on=SPLIT_ON.tolist(),
                                  IN_TRANSIT=IN_TRANSIT, iterations=iterations,
                                  col_range=col_range),
                    n_obs=n_obs, blocks={t: s['blocks'] for t, s in P['states'].items()},

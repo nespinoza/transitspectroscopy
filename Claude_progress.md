@@ -1449,3 +1449,20 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   22.6-25.4k, model - SOSS rms 919 ppm (was 6942), mean +2638 (cut 109 / +1625). Per-pixel
   depths ~19-26k in most pixels; rows 14/16 still scatter 17-47k; row 13 next to full row 14
   low (-3 to 5k).
+- [~] Is the horizontal spill (w_h 0.615) real? (user doubts: horizontal neighbours of a
+  full pixel are full too; charge should go across rows.)
+  - Destinations in the fitted model: of a unit refused by row 15, rows 14/16 keep ~0.3 each,
+    row 13 0.02-0.16, lost 0.30-0.49, window edge <= 0.02, mean column offset ~1. The h share
+    is hops along the full row 15 before exiting vertically; each hop loses w_lost, so the
+    effective loss grows with the cluster.
+  - Data: no pixel isolates horizontal transport (HATS-72 columns 119/120 past the saturated
+    stretch are themselves full by group 2; PH2 row 15 is full over 98-112 in the last
+    group). Vertical spill is unmistakable (row 16 col 119: 2.3x / 1.9x linear in WASP-39 /
+    HATS-72; PH2 rows 14/16 last increment 1.4-2.1x the previous).
+  - Refit with w_h = 0 (prism_share_model.py arg 'h'; share_walls_noh): chi2 7.94e6 vs 2.70e6
+    (3x worse; rows 16/13/14 worst), depths rms 3983. Split row+-1 0.22 each, d 0.26, lost
+    0.30. Signed residuals last group: without h, rows 14/16 over-predicted by 600-1000 DN
+    and row 15 under-predicted by ~200 DN (WASP-39, HATS-72); with h these are ~100 DN.
+    So the h channel stands in for (a) a nearly full row-15 pixel still collecting some of
+    what is refused (hops between partly full pixels in the knee) and (b) a loss that grows
+    as the neighbourhood fills; not for transport along the dispersion.
