@@ -1,0 +1,338 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,decorations.pathreplacing}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\dd}{\mathrm{d}}
+
+\title{The simplified PRISM detector model:\\
+sharing, lost charge and full-well spill, fitted out of transit}
+\author{Working notes (\texttt{validation/prism\_multi/prism\_share\_model.py})}
+\date{30 October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This is the model fitted now, after the changes of 29 October: no in-transit data in the
+detector fit, read noise and gain measured from the data, no ad hoc noise floor, the old
+blooming and exchange terms replaced by per-pixel sharing fractions, a lost (``ghost'')
+fraction, and a minimal full-well spill. Section~\ref{sec:depths} answers where a depth
+$\delta$ enters: \textbf{it is not in the detector model at all}. Depths are measured
+afterwards, with every detector parameter fixed; today with a free rate per in-transit pixel,
+and, as proposed, with one $\delta$ per column.
+\end{abstract}
+
+\section{What changed}
+
+\begin{center}
+\begin{tabular}{p{3.6cm}p{5.4cm}p{5.6cm}}
+\toprule
+ & before (28--29 Oct) & now \\
+\midrule
+data & median of all blocks; WASP-39 in and out of transit & median of out-of-transit blocks
+  only (6 datasets) \\
+transit & $\lambda_{\rm in}=\lambda_{\rm out}(1-\delta_{\rm bin})$ inside the fit & not in the
+  fit; measured afterwards (Sec.~\ref{sec:depths}) \\
+noise & literature $\sigma_{\rm read}$, $g$; floor $10^{-3}\times$model $+1$\,DN &
+  measured covariance of each pixel's increments; no floor \\
+non-linearity & read-out curve $R_p(Q)$ & lost fraction $f_{g,p}(Q)$ (same thing in the mean
+  ramps) \\
+exchange & $\kappa_o(c)\,m\,(Q_q-Q_p)/S$ & fractions $f_{h,v,d}(Q)$ of the photocurrent \\
+blooming & 18 shares, $\eta\times$simplex & 5-way split of what a full pixel cannot hold \\
+optimiser & L-BFGS & Levenberg--Marquardt (exact Jacobian) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Data and noise}
+
+\subsection{Out-of-transit windows}
+From the white-light curve of each exposure (first increment summed over the trace):
+
+\begin{center}
+\begin{tabular}{lllr}
+\toprule
+dataset & exposure & integrations used & blocks of 20 \\
+\midrule
+Kepler-51 & 2454 o1 & 500--4800, 10300--end & 230 \\
+TOI-3714 & 3171 o13 & 500--5500, 11000--end & 531 \\
+PH2 (a) & 3235 o1, 04101 & 500--13000 (ingress at $\sim$13500) & 624 \\
+PH2 (b) & 3235 o1, 04102 & 14800--20000 (see note) & 259 \\
+WASP-39 & 1366 o4 & 500--8200, 15900--end & 664 \\
+HATS-72 & 5924 o10 & 500--7400, 19400--end & 553 \\
+\midrule
+WASP-39 in transit & & 11240--14240 (flat bottom; depths only) & 150 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Note: PH2 exposure 04102 starts in transit (egress at $\sim$14000) and loses the target after
+$\sim$20200 (flux drops to $\sim$3\%).
+For each dataset $d$ the data are the median ramp $x_{d,p,k}$ (pixel $p$, group
+$k=0\ldots N_d-1$) and its increments $y_{d,p,0}=x_{d,p,0}$,
+$y_{d,p,k}=x_{d,p,k}-x_{d,p,k-1}$.
+
+\subsection{Read noise and gain, measured}
+Photon transfer on raw integrations (\texttt{prism\_noise.py}), processed exactly as the
+compact ramps, using differences of consecutive integrations, after removing the 3 leading
+principal components (pointing jitter across the dispersion correlates bright pixels by
+$+0.35$ along a row and $-0.17$ across rows; afterwards $+0.03$):
+\[
+\operatorname{var}(y_k) = 2\sigma_{\rm read}^2 + m_k/g .
+\]
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & $\sigma_{\rm read}$ (DN) & $1/g$ at $Q<2$\,kDN & var/$m$ at 20--30\,kDN \\
+\midrule
+WASP-39 (seg001) & 7.07 & 0.710 ($g=1.41$) & 0.60 \\
+Kepler-51 (seg001) & 7.06 & 0.719 ($g=1.39$) & 0.66 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The literature values (7.2\,DN, 1.41) were right. var/$m$ falls with charge, more so at the
+higher rate: charge simply lost would keep var/$m=1/g$; a read-out non-linearity lowers it
+by its slope; charge-dependent feedback lowers it in proportion to the increment.
+
+\subsection{Noise of the fitted medians}
+The likelihood uses neither $\sigma_{\rm read}$ nor $g$ directly: for each pixel and dataset
+the covariance of the increments is measured from the scatter between consecutive blocks
+(variance and lag-1 covariance, 5$\sigma$ clipped), times $(\pi/2)/n_{\rm blocks}$ for the
+median. This includes read, photon, reset and jitter noise as they are. Typical value:
+$\sigma\approx0.4$\,DN per increment.
+
+\section{The detector model}
+
+\subsection{Picture}
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.3, every node/.style={font=\small}]
+  \foreach \r in {0,...,4} \foreach \c in {0,...,4} \draw[gray!60] (\c,-\r) rectangle ++(1,-1);
+  \fill[blue!12] (2,-1) rectangle ++(1,-1);
+  \node at (2.5,-1.5) {$p$};
+  \fill[red!25] (2,-3) rectangle ++(1,-1);
+  \node at (2.5,-3.35) {\textbf{$q$ full}};
+  \node at (2.5,-3.7) {$Q_q\to F_q$};
+  % photons on p
+  \foreach \x in {2.3,2.5,2.7} \draw[-{Stealth},orange,thick] (\x,0.75) -- (\x,0.05);
+  \node[orange] at (2.5,1.0) {photocurrent $\lambda_p$};
+  % sharing arrows from p (green)
+  \draw[-{Stealth},thick,green!50!black] (2.9,-1.5) -- (3.4,-1.5);
+  \draw[-{Stealth},thick,green!50!black] (2.1,-1.5) -- (1.6,-1.5);
+  \draw[-{Stealth},thick,green!50!black] (2.5,-1.1) -- (2.5,-0.6);
+  \draw[-{Stealth},thick,green!50!black] (2.5,-1.9) -- (2.5,-2.4);
+  \draw[-{Stealth},green!50!black] (2.9,-1.1) -- (3.3,-0.7);
+  \draw[-{Stealth},green!50!black] (2.1,-1.1) -- (1.7,-0.7);
+  \draw[-{Stealth},green!50!black] (2.9,-1.9) -- (3.3,-2.3);
+  \draw[-{Stealth},green!50!black] (2.1,-1.9) -- (1.7,-2.3);
+  % ghost
+  \draw[-{Stealth},thick,gray,dashed] (2.75,-1.75) -- (4.6,-0.4);
+  \node[gray,anchor=west] at (4.6,-0.35) {$f_{g,p}(Q_p)$: never recorded};
+  \node[green!50!black,anchor=west,align=left] at (5.4,-1.6) {\textbf{sharing}:
+    $f_{h}$, $f_{v}$, $f_{d}$ of $p$'s photocurrent\\ go to its 2+2+4 neighbours
+    (grow with $Q_p$)};
+  \draw[green!50!black] (5.35,-1.6) -- (3.45,-1.6);
+  % spill from q (red)
+  \draw[-{Stealth},very thick,red!70!black] (2.5,-3.05) -- (2.5,-2.55);
+  \draw[-{Stealth},very thick,red!70!black] (2.5,-3.95) -- (2.5,-4.45);
+  \draw[-{Stealth},thick,red!70!black] (2.05,-3.5) -- (1.55,-3.5);
+  \draw[-{Stealth},thick,red!70!black] (2.95,-3.5) -- (3.45,-3.5);
+  \draw[-{Stealth},red!70!black] (2.95,-3.05) -- (3.35,-2.65);
+  \draw[-{Stealth},red!70!black] (2.05,-3.05) -- (1.65,-2.65);
+  \draw[-{Stealth},red!70!black] (2.95,-3.95) -- (3.35,-4.35);
+  \draw[-{Stealth},red!70!black] (2.05,-3.95) -- (1.65,-4.35);
+  \node[red!70!black,anchor=west,align=left] at (5.4,-3.5) {\textbf{full-well spill}: what
+    $q$ cannot hold,\\ $s_q(\lambda_q+B_q)$, split $w_{-1}$, $w_{+1}$ (rows),\\ $w_h$,
+    $w_d$ (neighbours), $w_{\rm lost}$};
+  \draw[red!70!black] (5.35,-3.5) -- (3.5,-3.5);
+  \node at (2.5,-5.3) {column (dispersion) $\rightarrow$};
+  \node[rotate=90] at (-0.35,-2.5) {row (cross-dispersion)};
+\end{tikzpicture}
+\caption{Where the photocurrent of a pixel goes. Below full well: it stays, is shared with the
+8 neighbours (green, conserving) or is lost (grey). At full well: it is spilled (red), and a
+full neighbour passes on what reaches it.}
+\label{fig:picture}
+\end{figure}
+
+\subsection{Equations}
+Charge in DN, time in group times, $u_p=Q_p/U$ with $U=6\times10^4$\,DN. For every pixel
+$p$ of the region, starting from $Q_p=0$ at the reset:
+
+\paragraph{Full well.}
+\[
+s_p = \operatorname{clip}\!\left(1-\frac{F_p-Q_p}{W},\,0,\,1\right)
+\]
+is the fraction of what reaches $p$ that it can no longer hold: 0 below $F_p-W$, 1 at $F_p$.
+
+\paragraph{Spill.} What reaches $p$ from full neighbours, $B_p$, solves the fixed point
+\[
+B_p=\sum_{\rm off} w_{\rm off}\; s_{p-{\rm off}}\,\bigl(\lambda_{p-{\rm off}}+B_{p-{\rm off}}\bigr),
+\]
+with $w_{(-1,0)}=w_{-1}$, $w_{(+1,0)}=w_{+1}$, $w_{(0,\pm1)}=w_h/2$,
+$w_{(\pm1,\pm1)}=w_d/4$, and $w_{-1}+w_{+1}+w_h+w_d+w_{\rm lost}=1$ (one global split).
+Three rounds of iteration let charge cascade from row 15 through a full row 14 to row 13.
+
+\paragraph{Sharing and lost charge.} With $L_p=(1-s_p)\lambda_p$ the photocurrent $p$ still
+collects:
+\begin{align*}
+f_{o,p} &= b_{o1,p}\,u_p + b_{o2,p}\,u_p^2\;\ge 0, \qquad o\in\{h,v,d\},\\
+f_{g,p} &= \operatorname{clip}\bigl(g_{1,p}u_p+g_{2,p}u_p^2+g_{3,p}u_p^3,\,0,\,1\bigr),\\
+T_p &= f_{h,p}+f_{v,p}+f_{d,p}+f_{g,p}\quad(\text{all divided by }T_p\text{ where }T_p>1).
+\end{align*}
+The fractions vanish at $Q=0$: a constant sharing kernel only redistributes the unknown rates
+and cannot be told apart from them.
+
+\paragraph{Charge equation.}
+\[
+\boxed{\;\frac{\dd Q_p}{\dd t} = L_p\,(1-T_p) + (1-s_p)\,B_p
++\tfrac12\!\sum_{q\in\mathcal H_p}\! f_{h,q}L_q
++\tfrac12\!\sum_{q\in\mathcal V_p}\! f_{v,q}L_q
++\tfrac14\!\sum_{q\in\mathcal D_p}\! f_{d,q}L_q\;}
+\]
+($\mathcal H,\mathcal V,\mathcal D$: horizontal, vertical, diagonal neighbours). Charge is
+conserved except for $f_g$ and $w_{\rm lost}$. Integrated with midpoint (RK2) steps of at most
+2.5\,kDN for the brightest pixel.
+
+\paragraph{Recorded counts.} There is no separate read-out curve: for the mean ramps of one
+pixel, a lost fraction and a read-out non-linearity both give the same $x(\lambda t)$, so
+$f_g$ stands for both:
+\[
+x_{d,p,k}^{\rm model} = Q_p(t_k) + b_{d,p}\,[k=0],\qquad t_k = k+1+\tau_d\,,
+\]
+where $b_{d,p}$ is the superbias residual (enters group 0 only) and $\tau_d$ shifts the first
+read.
+
+\subsection{Parameters}
+\begin{center}
+\begin{tabular}{llrl}
+\toprule
+symbol & meaning & number (13 columns) & prior \\
+\midrule
+$\lambda_{d,p}$ & rate per pixel and dataset & $6\times160$ & $\lambda_0(1+0.01e)$, $e\sim N(0,30)$\\
+$b_{d,p}$ & bias residual & $6\times160$ & $60\,e$, $e\sim N(0,1)$ \\
+$\tau_d$ & first-read offset & 6 & $N(0,0.1)$ \\
+$b_{o1,p},b_{o2,p}$ & sharing & $6\times160$ & $0.01\,e^{z}$, $z\sim N(0,1.5)$ \\
+$g_{1,2,3,p}$ & lost fraction & $3\times160$ & CRDS $1-1/\mathrm{crds}'(Q)$ $\pm0.2$ \\
+$F_p$ & full well & 160 & plateaus $\pm3000$\,DN \\
+$W$ & width of the knee & 1 & $\log N(\log1500,1)$ \\
+$w$ & spill split & 4 (simplex of 5) & logits $N(0,2)$ \\
+\midrule
+ & total & 3531 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Likelihood and fit}
+For every fitted pixel (not the outer ring, not CRDS-flagged pixels or their neighbours),
+with $\Sigma_{d,p}$ the measured tridiagonal covariance of its increments:
+\[
+\chi^2=\sum_{d}\sum_{p}\,\bigl(y_{d,p}-y^{\rm model}_{d,p}\bigr)^{\!\top}\Sigma_{d,p}^{-1}
+\bigl(y_{d,p}-y^{\rm model}_{d,p}\bigr),
+\]
+plus the Gaussian priors as extra residuals, minimised by Levenberg--Marquardt with the exact
+Jacobian (JAX forward mode). \textbf{No WASP-39 in-transit data enter this step.}
+
+\section{Where the transit depth enters}
+\label{sec:depths}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=9mm, every node/.style={font=\small},
+  box/.style={draw, rounded corners, align=center, minimum height=10mm, inner sep=4pt}]
+  \node[box, fill=blue!8, text width=5.2cm] (s1) {\textbf{Step 1: detector}\\ out-of-transit
+    medians of 6 datasets\\ fit all detector parameters and $\lambda_{d,p}$};
+  \node[box, fill=orange!12, text width=5.2cm, right=12mm of s1] (s2) {\textbf{Step 2: depths}\\
+    WASP-39 flat-bottom median\\ detector \emph{fixed}; fit in-transit rates};
+  \draw[-{Stealth},thick] (s1) -- node[above]{fixed} (s2);
+  \node[box, fill=gray!10, text width=5.2cm, below=8mm of s2] (a) {\textbf{(A) now:} free
+    $\lambda^{\rm in}_p$ for every pixel\\ $\delta_c = 1-\sum_{p\in c}\lambda^{\rm in}_p/\sum_{p\in c}
+    \lambda^{\rm out}_p$};
+  \node[box, fill=green!10, text width=5.2cm, below=4mm of a] (b) {\textbf{(B) proposed:}
+    $\lambda^{\rm in}_p = \lambda^{\rm out}_p\,(1-\delta_c)$\\ one free $\delta_c$ per column};
+  \draw[-{Stealth}] (s2) -- (a);
+  \draw[-{Stealth},dashed] (s2.east) -- ++(5mm,0) |- (b.east);
+\end{tikzpicture}
+\caption{The two steps. The depth is never a parameter of the detector fit.}
+\end{figure}
+
+\paragraph{(A) What is fitted now.} In step 2 the detector ($b$, $g$, $F$, $W$, $w$) is held at
+its step-1 values; the free parameters are $\lambda^{\rm in}_p$ and $b^{\rm in}_p$ for every
+pixel and one $\tau$. The depth of column $c$ (or of a 0.04\,\textmu m bin) is then
+\[
+\delta_c = 1-\frac{\sum_{p\in c,\ \rm rows\,10-20}\lambda^{\rm in}_p}
+{\sum_{p\in c,\ \rm rows\,10-20}\lambda^{\rm out}_p}.
+\]
+No transit shape is assumed; contact points are not used.
+
+\paragraph{(B) What I proposed.} Same step 2, but each column's in-transit rates are the
+out-of-transit ones scaled by one number,
+\[
+\lambda^{\rm in}_p=\lambda^{\rm out}_p\,(1-\delta_c)\qquad(p\text{ in column }c),
+\]
+so the free parameters are one $\delta_c$ per column (plus bias and $\tau$). A column has a
+single wavelength, and in the flat bottom the planet blocks the same fraction of the star at
+all rows of that column, so the spatial profile does not change; this holds unless the trace
+moves between the two states. It is the old $(1-\delta)$ assumption, but applied only in
+the flat bottom, where there are no contact points, and with the detector already fixed by
+the out-of-transit data.
+It removes the freedom that ruins (A): a full pixel in row 14 or 16 also receives spill from
+row 15, and its own rate trades against that spill, so its $\lambda^{\rm in}/\lambda^{\rm out}$
+is poorly determined (Fig.~\ref{fig:depthmap}).
+
+\section{Results (columns 100--112, bins 1.08--1.28\,\textmu m)}
+
+Step 1 converged after 145 iterations: $\chi^2$ from $1.35\times10^8$ to $2.07\times10^7$
+(without the spill: stuck at $2\times10^9$).
+\begin{center}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & Kepler-51 & TOI-3714 & PH2 a & PH2 b & WASP-39 & HATS-72 \\
+\midrule
+$\chi^2$/obs & 40 & 197 & 2814 & 1233 & 14491 & 9813 \\
+\bottomrule
+\end{tabular}
+\end{center}
+With $\sigma\approx0.4$\,DN, typical residuals are $\sim$2.5\,DN (Kepler-51) to
+$\sim$50\,DN (WASP-39). Spill split: $w_{-1}=0.185$, $w_{+1}=0.193$, $w_h=0.167$,
+$w_d=0.182$, $w_{\rm lost}=0.274$; $W=1615$\,DN; $|\tau|\le0.01$. A few pixels still have
+$b\sim5$--50 (they pass on all their photocurrent).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_share_ramps.pdf}
+\caption{Data and model ramps at column 106, rows 13--16. Rows 14 and 16 rise above
+$\lambda t$ once row 15 fills (spill); the model follows them, but misses part of row 13 in the
+last groups of WASP-39 and HATS-72 (the cascade is too weak).}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_share_depthmap.pdf}
+\caption{Per-pixel depths from step 2 (A). Row 15 gives 20--27k\,ppm, close to the group
+cut; rows 14 and 16 (full, receiving spill) and some wing pixels scatter widely. Blank:
+pixels not fitted (next to a flagged pixel).}
+\label{fig:depthmap}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+depth $-$ SOSS rms over 6 bins & model (A) & CRDS + group cut, same pixels \\
+\midrule
+row 15 only & 1087\,ppm & 240\,ppm \\
+rows 10--20 & 6942\,ppm & 114\,ppm \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Decision}
+\begin{enumerate}
+\item Step 2 with (B), one $\delta$ per column in the flat bottom: tests whether the fitted
+  detector gives the right depths once rows 14/16 cannot trade rate against spill.
+\item Keep (A) but add a spatial-profile prior across rows.
+\item Improve step 1 first (cascade to row 13, runaway sharing coefficients) before measuring
+  depths.
+\end{enumerate}
+
+\end{document}
