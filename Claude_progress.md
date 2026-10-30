@@ -1422,3 +1422,15 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   switch on at the knee, so LM sacrifices every other pixel (median residuals rise to
   60-190 DN). Depths (detector fixed, flat bottom): 18.7-20.0k vs SOSS 21k, rms 445 ppm
   (cut 109) - not meaningful with this fit. Waiting for the user's decision.
+- [~] Option 1 (user, 2026-10-29): full-well spill added to the sharing model. What a full pixel
+  cannot hold (own photocurrent + what blooms into it) is split by one global simplex: row -1,
+  row +1, horizontal, diagonal, lost (fixed point, 3 rounds, so charge cascades). b prior
+  tightened (b_log ~ N(0, 1.5)). Columns 100-112, LM 145 iterations (46 min): chi2 1.35e8 ->
+  2.07e7 (no spill: 2e9). chi2/obs Kepler-51 40, TOI-3714 197, PH2 2814/1233, WASP-39 14491,
+  HATS-72 9813 (noise ~0.4 DN: typical residuals ~2.5 DN faint to ~50 DN bright). Spill split
+  row-1 0.185, row+1 0.193, h 0.167, d 0.182, lost 0.274; W 1615; tau within +-0.01. Some
+  pixels still have b ~ 5-50 (they hand on all their photocurrent).
+  Depths (detector fixed; flat-bottom median; only fitted pixels): row 15 alone - SOSS rms
+  1087 ppm (cut on row 15: 240); rows 10-20: 6942 (cut 114). Row 15's per-pixel depths are
+  20-27k (right); rows 14 and 16 (full pixels that also receive spill) give -5k to 55k (one
+  152k): their own rate and the spill they receive are degenerate. Waiting for the user.
