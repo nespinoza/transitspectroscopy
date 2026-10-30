@@ -1388,3 +1388,37 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   869/708; eta 0.92 (model-free: about half), tau -0.07..0.04. Depths 14-28k ppm per bin vs
   SOSS ~21k: model - SOSS rms 4314 ppm; CRDS + group cut on the same columns 140 ppm.
   NUTS not run.
+- [x] Write-up of the forward model (doc/prism_forward_model.pdf, 58bd8d0).
+- User decision (2026-10-29): no in-transit data in the detector fit ((1 - delta) is risky at
+  contacts); read noise and gain measured from the data; no f = 1e-3 floor; no blooming;
+  exchange = per-pixel fractions f_h, f_v, f_d of the photocurrent shared with neighbours
+  (charge conserved) plus a fraction f_ghost never recorded.
+- [x] prism_noise.py (1046305): photon transfer of raw integrations processed as the compact
+  ramps, consecutive-integration differences, first 3 principal components removed (pointing
+  jitter across the dispersion correlates bright pixels +0.35 along rows, -0.17 across; after
+  removal +0.03, IPC-like). WASP-39 b seg001 (ints 1000-5400) / Kepler-51 b seg001 (0-2600):
+  read noise 7.07 / 7.06 DN; var/m at Q < 2 kDN 0.71 / 0.72 (g ~1.39-1.41: the literature
+  values 7.2 / 1.41 were fine). var/m falls with charge: WASP-39 0.665 (10-15k), 0.60
+  (20-40k), 0.52 (40-50k); Kepler-51 ~0.70 to 20k, 0.63 at 25-30k: more suppression at the
+  higher rate at the same charge (not a pure read-out curve; charge-dependent feedback such
+  as sharing grows with the increment). Lost charge (thinning) alone would keep 1/g.
+- Out-of-transit windows from white-light curves (prism_share_model.OOT). Found: PH2 04102
+  starts in transit (egress ~14000) and loses the target after ~20200 (flux ~3%); the earlier
+  joint/forward fits used medians over everything (median robust, but not clean).
+- [~] prism_share_model.py: the user's model (sharing b_o1 u + b_o2 u^2 per pixel, ghost cubic
+  from CRDS 1 - 1/crds' plus full-well clip, recorded = Q + bias), empirical per-pixel
+  increment covariance from consecutive block differences (no floor), OOT only (6 datasets,
+  PH2 exposures separate); depths afterwards from the WASP-39 flat-bottom median with the
+  detector fixed (lambda, bias free). Columns 100-112 running (3000 steps).
+  Result (columns 100-112): L-BFGS (3000 steps, 7 min) did not converge (gradients ~1e6 on
+  b, tau, W, F); switched to Levenberg-Marquardt (exact forward Jacobian, 6 s/iteration),
+  which stops after 5 iterations (no improving step) with some b -> 1e11 (pixels that hand all
+  their photocurrent to neighbours through the T > 1 normalisation). Empirical noise of the
+  medians ~0.4 DN per increment. At the start (CRDS ghost, b = 0.01) median |residual| is
+  1-3 DN (Kepler-51) to 15-70 DN (WASP-39); chi2 is dominated by pixels next to full ones:
+  91% (WASP-39), 63% (HATS-72) of chi2 from pixels reaching 45k; worst residuals in row 14
+  in the group where row 15 fills: +4.6 kDN (PH2), +9.8 kDN (HATS-72) - the charge a full
+  pixel cannot hold appears in rows +-1 within one group. Sharing growing as u, u^2 cannot
+  switch on at the knee, so LM sacrifices every other pixel (median residuals rise to
+  60-190 DN). Depths (detector fixed, flat bottom): 18.7-20.0k vs SOSS 21k, rms 445 ppm
+  (cut 109) - not meaningful with this fit. Waiting for the user's decision.
