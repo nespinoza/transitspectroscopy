@@ -1509,3 +1509,14 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   so far partly absorbed integration error. Now STEP_DN 625, cap 100 (Jacobian 71 s; 312 DN:
   141 s). Refit share_fine_q30000 (Q_on 30k fixed = exponential tail, warm from qfix30000,
   150 it, running).
+  - share_fine_q30000 (625 DN steps, 150 it): chi2+prior 1.292e6 (coarse-step fit 1.51e6);
+    chi2/obs K51 38, TOI 93, PH2 384/167, W39 530, H72 318; a 20.8 (same exponential tail),
+    split row-1 0.11, row+1 0.11, h 0.44, d 0.22, lost 0.13; in-transit chi2/obs 234.
+  - DEPTH REFERENCE CORRECTION: 1 - sum lambda_in/sum lambda_out on the flat bottom is NOT
+    (Rp/Rs)^2: limb darkening makes it deeper by I(mu)/<I> ~1.09 (SOSS q1, q2, b = 0.45
+    assumed): SOSS flat-bottom equivalent 22.75-23.2k vs cut 22.5-22.9k (agree to ~300 ppm).
+    The "+2-2.7k vs SOSS" offsets quoted before were mostly this. Model - cut (same
+    definition): walls mean +1013 / rms 1366; knee +1037 / 1630; qfix30k +580 / 2168;
+    fine +387 / 2597 (bins alternate +-3k). Remaining problem: bin-to-bin scatter (2-3
+    columns per bin), not a global offset. Row sums (fine fit): rows 13 15.3k, 14 27.9k,
+    15 23.8k, 16 4.5k; all rows 23.0k.
