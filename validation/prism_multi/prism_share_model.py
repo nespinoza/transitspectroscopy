@@ -55,7 +55,8 @@ After the fit: WASP-39 b in transit (flat bottom) with every detector parameter 
 lambda and bias free per pixel; depth per bin = 1 - sum lambda_in/sum lambda_out.
   python prism_share_model.py <ramps dir> <out prefix> [iterations (60)] [first column]
       [last column + 1] [split directions switched off, e.g. h or h,d; - for none]
-      [starting Q_on (22000)] [warm start: _fit.npz of a linear-knee (16bb70a) fit; -]
+      [starting Q_on (22000); with a warm start, moves Q_on there; - keeps it]
+      [warm start: _fit.npz / _ckpt.npz of a knee fit or of a linear-knee (16bb70a) fit; -]
       [room offset ROOM0 (0.01); 1e6 = spill blind to room, as in 16bb70a]
       [fixed Q_on in DN (profile of the onset); - for free]
       (subarray columns; default all)
@@ -72,8 +73,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prism_joint_model import ROWS, COLS, CRDS, RUNS                  # noqa: E402
 from prism_forward_model import shift, depth_bins                     # noqa: E402
 
-U, STEP_DN, CLIP, B0, F_REF, Q_LO, ROOM0 = 6e4, 2500., 5., 0.01, 55400., 15000., 0.01
+U, STEP_DN, CLIP, B0, F_REF, Q_LO, ROOM0 = 6e4, 625., 5., 0.01, 55400., 15000., 0.01
 Q_ON_FIX = None                                         # knee onset held fixed (DN)
+N_SUB_MAX = 100                                         # cap on RK2 steps per group
 BLOOM0 = np.array([0.25, 0.25, 0.05, 0.05, 0.4])         # row - 1, row + 1, h, d, lost
 SPLIT_NAMES = ('row-1', 'row+1', 'h', 'd')
 SPLIT_ON = np.ones(5, bool)                               # directions allowed in the split
@@ -302,7 +304,7 @@ class Problem:
             self.obs[t] = (jnp.asarray(d.reshape(len(d), -1)[:, self.idx]), jnp.asarray(white))
         self.lam0 = {t: jnp.asarray(P['lam'][self.lam_key[t]]) for t in datasets}
         self.n_sub = {t: int(np.clip(np.ceil(np.percentile(P['lam'][self.lam_key[t]][use], 99.5)
-                                             / STEP_DN), 2, 20)) for t in datasets}
+                                             / STEP_DN), 2, N_SUB_MAX)) for t in datasets}
         self.ghost0 = jnp.asarray(np.moveaxis(P['ghost'], -1, 0))
         self.full0 = jnp.asarray(P['full'])
         sizes = [] if detector else [('b_log', (3, 2, n)), ('e_g', (3, n)), ('e_full', (n,)),
@@ -313,6 +315,9 @@ class Problem:
         sizes += [(f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
         self.sizes = sizes
         self.n_par = int(sum(np.prod(s) for _, s in sizes))
+        self.offsets = dict(zip([name for name, _ in sizes],
+                                zip(np.cumsum([0] + [int(np.prod(s)) for _, s in sizes]),
+                                    [int(np.prod(s)) for _, s in sizes])))
         print('steps per group', self.n_sub, f'; {self.n_par} parameters', flush=True)
 
     def unpack(self, theta):
@@ -349,31 +354,60 @@ class Problem:
         l0 = self.lam0[t]
         return self.put(l0, l0.ravel()[self.idx]*(1 + 0.01*v[f'e_lam_{t}']))
 
-    def residuals(self, theta, split=False):
-        v = self.unpack(theta)
+    def data_residual(self, v, i, t):
+        """Whitened residuals of dataset t (groups x pixels, flattened)."""
         b, g, full, knee, bloom = self.physical(v)
-        parts = {}
-        for i, t in enumerate(self.datasets):
-            d, white = self.obs[t]
-            x = simulate(self.lam(v, t), b, g, full, knee, bloom, d.shape[0], self.n_sub[t],
-                         v['tau'][i])
-            m = jnp.diff(jnp.concatenate([jnp.zeros((1,) + self.shape), x]), axis=0)
-            m = m.reshape(len(m), -1)[:, self.idx].at[0].add(60.*v[f'e_bias_{t}'])
-            parts[t] = jnp.einsum('pkl,lp->kp', white, d - m).ravel()   # (groups, pixels)
+        d, white = self.obs[t]
+        x = simulate(self.lam(v, t), b, g, full, knee, bloom, d.shape[0], self.n_sub[t],
+                     v['tau'][i])
+        m = jnp.diff(jnp.concatenate([jnp.zeros((1,) + self.shape), x]), axis=0)
+        m = m.reshape(len(m), -1)[:, self.idx].at[0].add(60.*v[f'e_bias_{t}'])
+        return jnp.einsum('pkl,lp->kp', white, d - m).ravel()
+
+    def prior(self, v):
         prior = [v['tau']/0.1] + [v[f'e_lam_{t}']/30 for t in self.datasets] + [
             v[f'e_bias_{t}'] for t in self.datasets]
         if not self.detector:
             prior += [v['b_log'].ravel()/1.5, v['bloom_logit']/2, v['e_g'].ravel(), v['e_full'],
                       jnp.atleast_1d(v['full_z'])/3,
                       jnp.stack([v['z_on'], v['alpha'], v['beta']])/2]
-        parts['prior'] = jnp.concatenate(prior)
+        return jnp.concatenate(prior)
+
+    def residuals(self, theta, split=False):
+        v = self.unpack(theta)
+        parts = {t: self.data_residual(v, i, t) for i, t in enumerate(self.datasets)}
+        parts['prior'] = self.prior(v)
         return parts if split else jnp.concatenate(list(parts.values()))
 
+    def jacobian(self):
+        """Jacobian of residuals() by blocks: each dataset only through the detector, tau and
+        its own lambda and bias (forward mode over about half of the parameters)."""
+        blocks = []
+        for i, t in enumerate(self.datasets):
+            other = {f'e_{k}_{u}' for u in self.datasets if u != t for k in ('lam', 'bias')}
+            cols = np.concatenate([np.arange(o, o + k) for name, (o, k) in self.offsets.items()
+                                   if name not in other])
 
-def levenberg_marquardt(problem, theta, iterations, t0, label):
+            def part(sub, theta, cols=cols, i=i, t=t):
+                return self.data_residual(self.unpack(theta.at[cols].set(sub)), i, t)
+            blocks.append((cols, jax.jit(jax.jacfwd(part))))
+        prior = jax.jit(jax.jacfwd(lambda theta: self.prior(self.unpack(theta))))
+
+        def jac(theta):
+            rows = []
+            for cols, fn in blocks:
+                j = np.asarray(fn(theta[cols], theta))
+                full = np.zeros((len(j), self.n_par))
+                full[:, cols] = j
+                rows.append(full)
+            return np.concatenate(rows + [np.asarray(prior(theta))])
+        return jac
+
+
+def levenberg_marquardt(problem, theta, iterations, t0, label, checkpoint=None):
     """Damped Gauss-Newton on the whitened residuals; exact Jacobian (forward mode)."""
     res = jax.jit(problem.residuals)
-    jac = jax.jit(jax.jacfwd(problem.residuals))
+    jac = problem.jacobian()
     r = res(theta)
     cost, mu = float(r @ r), 1e-3
     for it in range(iterations):
@@ -396,6 +430,8 @@ def levenberg_marquardt(problem, theta, iterations, t0, label):
         cost = new
         print(f'{label} iteration {it}: chi2 + prior {cost:.8g} (-{rel:.2e}), mu {mu:.1e}; '
               f'{time.time() - t0:.0f} s', flush=True)
+        if checkpoint:
+            np.savez(checkpoint, theta=np.asarray(theta))
         if rel < 1e-6:
             break
     return theta
@@ -410,7 +446,8 @@ def main():
         Q_ON_FIX = float(sys.argv[10])
     iterations = int(sys.argv[3]) if len(sys.argv) > 3 else 60
     col_range = (int(sys.argv[4]), int(sys.argv[5])) if len(sys.argv) > 5 else None
-    q_on0 = float(sys.argv[7]) if len(sys.argv) > 7 else 22000.
+    move = len(sys.argv) > 7 and sys.argv[7] != '-'
+    q_on0 = float(sys.argv[7]) if move else 22000.
     if len(sys.argv) > 6 and sys.argv[6] != '-':
         for name in sys.argv[6].split(','):
             SPLIT_ON[SPLIT_NAMES.index(name)] = False
@@ -441,8 +478,11 @@ def main():
         theta = jnp.asarray(old if old.size == prob.n_par else
                             np.r_[old[:k], np.log((q_on - Q_LO)/(full_g - q_on)), -5., -5.,
                                   old[k + 1:]])
-    if Q_ON_FIX is not None:
-        # start the shape (a, b) where the refusal curve best matches the starting one
+    warm = len(sys.argv) > 8 and sys.argv[8] != '-'
+    target = Q_ON_FIX if Q_ON_FIX is not None else (q_on0 if warm and move else None)
+    if target is not None:
+        # move Q_on to target and start the shape (a, b) where the refusal curve best
+        # matches the starting one
         v0 = prob.unpack(theta)
         full_g = F_REF + 1000*float(v0['full_z'])
         q = np.linspace(Q_LO, full_g, 400)
@@ -450,14 +490,17 @@ def main():
         s0 = np.asarray(refusal(q, full_g, (q_on_free, 1 + np.exp(float(v0['alpha'])),
                                             1 + np.exp(float(v0['beta'])))))
         grid = [(al, be) for al in np.linspace(-5, 5, 41) for be in np.linspace(-5, 5, 41)]
-        miss = [np.sum((np.asarray(refusal(q, full_g, (Q_ON_FIX, 1 + np.exp(al),
+        miss = [np.sum((np.asarray(refusal(q, full_g, (target, 1 + np.exp(al),
                                                         1 + np.exp(be)))) - s0)**2)
                 for al, be in grid]
         v0['alpha'], v0['beta'] = grid[int(np.argmin(miss))]
+        v0['z_on'] = np.log((target - Q_LO)/(full_g - target))
         theta = prob.pack(v0)
-        print(f'fixed Q_on {Q_ON_FIX:.0f}: starting alpha, beta {v0["alpha"]:.2f}, '
+        print(f'Q_on {target:.0f} (fixed: {Q_ON_FIX is not None}): starting alpha, beta '
+              f'{v0["alpha"]:.2f}, '
               f'{v0["beta"]:.2f}', flush=True)
-    theta = levenberg_marquardt(prob, theta, iterations, t0, 'OOT fit')
+    theta = levenberg_marquardt(prob, theta, iterations, t0, 'OOT fit',
+                                checkpoint=f'{prefix}_ckpt.npz')
     parts = {k: np.asarray(v) for k, v in prob.residuals(theta, split=True).items()}
     chi2 = {t: float(parts[t] @ parts[t])/n_obs[t] for t in DATASETS}
     chi2_group = {t: (parts[t].reshape(-1, n)**2).mean(1).round(2).tolist() for t in DATASETS}
