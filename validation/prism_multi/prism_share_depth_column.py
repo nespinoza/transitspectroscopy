@@ -54,8 +54,7 @@ def main():
     fit = np.load(fit_npz)
     prob = M.Problem(P, M.DATASETS)
     v = prob.unpack(jnp.asarray(fit['theta']))
-    detector = {k: v[k] for k in ('b_log', 'e_g', 'e_full', 'full_z', 'z_on', 'alpha', 'beta',
-                                  'bloom_logit')}
+    detector = {k: v[k] for k in M.DETECTOR if k in v}
     lam_out = np.asarray(prob.lam(v, 'wasp39'))
     cp = ColumnDepthProblem(P, detector, lam_out)
     start = {'tau': v['tau'][M.DATASETS.index('wasp39')][None],

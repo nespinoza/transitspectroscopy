@@ -61,7 +61,7 @@ lambda and bias free per pixel; depth per bin = 1 - sum lambda_in/sum lambda_out
       [fixed Q_on in DN (profile of the onset); - for free]
       (subarray columns; default all)
 """
-import sys, json, time, glob
+import sys, os, json, time, glob
 from pathlib import Path
 import numpy as np
 import jax
@@ -75,6 +75,13 @@ from prism_forward_model import shift, depth_bins                     # noqa: E4
 
 U, STEP_DN, CLIP, B0, F_REF, Q_LO, ROOM0 = 6e4, 625., 5., 0.01, 55400., 15000., 0.01
 Q_ON_FIX = None                                         # knee onset held fixed (DN)
+# refusal form: 'knee' (Kumaraswamy, Q_on, a, b) or 'exp' (s = exp(-(F_p - Q)/L), one length L)
+REFUSAL = os.environ.get('PRISM_REFUSAL', 'knee')
+# halo: a fraction eta of the lost spill lands on the other pixels with exp(-r) profile
+HALO = os.environ.get('PRISM_HALO', '0') == '1'
+HALO_L0, L0_EXP = 3., 1000.     # halo length scale (pixels), refusal length (DN) at zero
+HALO_REACH = 40                                          # virtual columns beyond the window
+DETECTOR = ('b_log', 'e_g', 'e_full', 'full_z', 'z_on', 'alpha', 'beta', 'bloom_logit', 'halo')
 N_SUB_MAX = 100                                         # cap on RK2 steps per group
 BLOOM0 = np.array([0.25, 0.25, 0.05, 0.05, 0.4])         # row - 1, row + 1, h, d, lost
 SPLIT_NAMES = ('row-1', 'row+1', 'h', 'd')
@@ -209,11 +216,33 @@ def prepare(directory, col_range=None):
 
 
 def refusal(q, full, knee):
-    """Fraction s of what arrives that a pixel with charge q refuses; knee = (Q_on, a, b)."""
+    """Fraction s of what arrives that a pixel with charge q refuses; knee = (Q_on, a, b), or
+    (L, -, -) with REFUSAL 'exp'."""
+    if REFUSAL == 'exp':
+        return jnp.exp(-jnp.maximum(full - q, 0.)/knee[0])
     q_on, a, kb = knee
     x = (q - q_on)/(full - q_on)
     xs = jnp.clip(x, 1e-6, 1 - 1e-6)                   # safe powers (gradients at the ends)
     return jnp.where(x <= 0, 0., jnp.where(x >= 1, 1., 1 - (1 - xs**a)**kb))
+
+
+def halo_kernel(shape, l_row, l_col):
+    """Halo weights (n, n), [target, source] over the window, exp(-r) normalised over the plane
+    without the source itself; sources beyond the window columns act through the nearest
+    window column."""
+    nr, nc = shape
+    vcol = np.arange(-HALO_REACH, nc + HALO_REACH)
+    dy = np.arange(nr)[:, None, None, None] - np.arange(nr)[None, None, :, None]
+    dx = np.arange(nc)[None, :, None, None] - vcol[None, None, None, :]
+    self_ = (dy == 0) & (dx == 0)                        # sqrt(0) has no derivative
+    w = jnp.where(self_, 0., jnp.exp(-jnp.sqrt((dy/l_row)**2 + (dx/l_col)**2 + self_)))
+    r = np.arange(-60, 61)
+    r2 = (r[:, None]/l_row)**2 + (r[None]/l_col)**2
+    total = jnp.exp(-jnp.sqrt(jnp.where(r2 > 0, r2, 1.))).sum() - np.exp(-1.)
+    clamp = np.clip(vcol, 0, nc - 1)
+    onto = (clamp[:, None] == np.arange(nc)[None]).astype(float)        # virtual -> window
+    w = jnp.einsum('ijkv,vl->ijkl', w, onto)/total
+    return w.reshape(nr*nc, nr*nc)
 
 
 def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
@@ -222,9 +251,15 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
     knee (Q_on, a, b); bloom (5,): w_(row-1), w_(row+1), w_h, w_d, w_lost.
     What arrives at p, A_p = lambda_p + I_p, leaves it towards neighbour p + off as
     c_off,p A_p, c_off,p = s_p spill_off,p + (1 - s_p) phi_off,p; the incoming I solves
-    (1 - C) I = C lambda exactly (dense solve over the window, implicit derivatives)."""
+    (1 - C) I = C lambda exactly (dense solve over the window, implicit derivatives).
+    With HALO, bloom has 8 entries: the last three are (eta, L_row, L_col): eta w_lost of what a
+    pixel refuses lands on the others with weights exp(-r), r = |(dy/L_row, dx/L_col)|,
+    normalised over the plane (what falls outside the window is lost); the columns beyond the
+    window send as the nearest window column (the spectrum changes slowly along them)."""
     shape = lam.shape
     n = lam.size
+    if HALO:
+        kernel = halo_kernel(shape, bloom[6], bloom[7])
     spill = jnp.stack([bloom[i]*w*2 if i < 2 else bloom[i]*w
                        for (_, _, w, i) in DIRECTIONS])         # row +-1: whole share each
     rows, cols = np.indices(shape)
@@ -235,17 +270,23 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
         src = np.nonzero(ok)[0]
         links.append((src, src + dy*shape[1] + dx))
 
-    def flow(c, lam):
-        """Incoming charge I with I = C (lam + I); c (8, rows, columns)."""
+    def flow(c, lam, kh):
+        """Incoming charge I with I = C (lam + I); c (8, rows, columns); kh (rows, columns):
+        fraction of what arrives sent into the halo (None without HALO)."""
         def apply(v):
-            return sum(shift(c[i]*v, dy, dx) for i, ((dy, dx), _, _, _)
-                       in enumerate(DIRECTIONS))
+            out = sum(shift(c[i]*v, dy, dx) for i, ((dy, dx), _, _, _)
+                      in enumerate(DIRECTIONS))
+            if kh is not None:
+                out = out + (kernel @ (kh*v).ravel()).reshape(shape)
+            return out
 
         def solve(matvec, rhs):
             c0 = jax.lax.stop_gradient(c)
             C = jnp.zeros((n, n))
             for i, (src, tgt) in enumerate(links):
                 C = C.at[tgt, src].add(c0[i].ravel()[src])
+            if kh is not None:
+                C = C + jax.lax.stop_gradient(kernel*kh.ravel()[None, :])
             return jnp.linalg.solve(jnp.eye(n) - C, rhs.ravel()).reshape(shape)
 
         return jax.lax.custom_linear_solve(lambda v: v - apply(v), apply(lam), solve)
@@ -263,7 +304,8 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
         norm = jnp.maximum(total, 1.)
         c = jnp.stack([s*spill_p[i] + (1 - s)*f[o]/norm*w
                        for i, (_, o, w, _) in enumerate(DIRECTIONS)])
-        return (1 - s)*(lam + flow(c, lam))*(1 - total/norm)
+        kh = s*bloom[4]*bloom[5] if HALO else None
+        return (1 - s)*(lam + flow(c, lam, kh))*(1 - total/norm)
 
     def group(q, dt):
         def step(q, _):
@@ -310,7 +352,8 @@ class Problem:
         sizes = [] if detector else [('b_log', (3, 2, n)), ('e_g', (3, n)), ('e_full', (n,)),
                                      ('full_z', ()),
                                      ('z_on', ()), ('alpha', ()), ('beta', ()),
-                                     ('bloom_logit', (4,))]
+                                     ('bloom_logit', (4,))] + (
+                                         [('halo', (3,))] if HALO else [])
         sizes += [('tau', (len(datasets),))]
         sizes += [(f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
         self.sizes = sizes
@@ -344,10 +387,15 @@ class Problem:
         full = F_REF + 1000.*v['full_z'] + self.put(self.full0 - F_REF, 600.*v['e_full'])
         logits = jnp.concatenate([v['bloom_logit'], jnp.zeros(1)]) + jnp.log(BLOOM0)
         bloom = jax.nn.softmax(jnp.where(jnp.asarray(SPLIT_ON), logits, -1e30))
+        if HALO:
+            bloom = jnp.concatenate([bloom, jax.nn.sigmoid(v['halo'][:1]),
+                                     HALO_L0*jnp.exp(v['halo'][1:])])
         f_global = F_REF + 1000.*v['full_z']
         q_on = (Q_LO + (f_global - Q_LO)*jax.nn.sigmoid(v['z_on']) if Q_ON_FIX is None
                 else jnp.asarray(Q_ON_FIX))
         knee = (q_on, 1 + jnp.exp(v['alpha']), 1 + jnp.exp(v['beta']))
+        if REFUSAL == 'exp':
+            knee = (L0_EXP*jnp.exp(v['alpha']), 0., 0.)
         return b, g, full, knee, bloom
 
     def lam(self, v, t):
@@ -371,6 +419,8 @@ class Problem:
             prior += [v['b_log'].ravel()/1.5, v['bloom_logit']/2, v['e_g'].ravel(), v['e_full'],
                       jnp.atleast_1d(v['full_z'])/3,
                       jnp.stack([v['z_on'], v['alpha'], v['beta']])/2]
+            if HALO:
+                prior += [v['halo']/jnp.array([3., 1., 1.])]
         return jnp.concatenate(prior)
 
     def residuals(self, theta, split=False):
@@ -463,7 +513,7 @@ def main():
     start = {'b_log': jnp.zeros((3, 2, n)), 'e_g': jnp.zeros((3, n)), 'full_z': 0.,
              'e_full': jnp.asarray((P['full'].ravel()[prob.idx] - F_REF)/600.),
              'z_on': np.log((q_on0 - Q_LO)/(F_REF - q_on0)), 'alpha': 0., 'beta': 0.,
-             'bloom_logit': jnp.zeros(4),
+             'bloom_logit': jnp.zeros(4), 'halo': jnp.array([-3., 0., 0.]),
              'tau': jnp.zeros(len(DATASETS))}
     start.update({f'e_{k}_{t}': jnp.zeros(n) for k in ('lam', 'bias') for t in DATASETS})
     theta = prob.pack(start)
@@ -473,6 +523,8 @@ def main():
         # or from a knee fit (same layout)
         old = np.load(sys.argv[8])['theta']
         k = 10*n + 1
+        if HALO and old.size == prob.n_par - 3:          # fit without halo: start a weak one
+            old = np.r_[old[:k + 7], -7., 0., 0., old[k + 7:]]
         full_g = F_REF + 1000*old[k - 1]
         q_on = full_g - np.exp(old[k])
         theta = jnp.asarray(old if old.size == prob.n_par else
@@ -480,6 +532,22 @@ def main():
                                   old[k + 1:]])
     warm = len(sys.argv) > 8 and sys.argv[8] != '-'
     target = Q_ON_FIX if Q_ON_FIX is not None else (q_on0 if warm and move else None)
+    if REFUSAL == 'exp' and warm:
+        # the length L whose exponential best matches the starting knee curve
+        v0 = prob.unpack(theta)
+        full_g = F_REF + 1000*float(v0['full_z'])
+        q = np.linspace(Q_LO, full_g, 400)
+        q_on_s = (Q_LO + (full_g - Q_LO)/(1 + np.exp(-float(v0['z_on']))) if Q_ON_FIX is None
+                  else Q_ON_FIX)
+        x = np.clip((q - q_on_s)/(full_g - q_on_s), 0, 1)
+        s0 = 1 - (1 - x**(1 + np.exp(float(v0['alpha']))))**(1 + np.exp(float(v0['beta'])))
+        lengths = np.linspace(200., 5000., 481)
+        miss = [np.sum((np.exp(-(full_g - q)/el) - s0)**2) for el in lengths]
+        el = lengths[int(np.argmin(miss))]
+        v0['alpha'], v0['z_on'], v0['beta'] = np.log(el/L0_EXP), 0., 0.
+        theta = prob.pack(v0)
+        print(f'exponential refusal: starting L {el:.0f} DN', flush=True)
+        target = None
     if target is not None:
         # move Q_on to target and start the shape (a, b) where the refusal curve best
         # matches the starting one
@@ -519,8 +587,7 @@ def main():
           f"{np.asarray(v['tau']).round(3).tolist()}",
           flush=True)
     # WASP-39 b in transit (flat bottom), detector fixed: lambda, bias, tau free
-    detector = {k: v[k] for k in ('b_log', 'e_g', 'e_full', 'full_z', 'z_on', 'alpha',
-                                  'beta', 'bloom_logit')}
+    detector = {k: v[k] for k in DETECTOR if k in v}
     prob_in = Problem(P, ('wasp39_in',), detector)
     start_in = {'tau': v['tau'][DATASETS.index('wasp39')][None],
                 'e_lam_wasp39_in': v['e_lam_wasp39'] - 2.0, 'e_bias_wasp39_in': v['e_bias_wasp39']}
@@ -547,12 +614,14 @@ def main():
     for row in depths['table']:
         print('   ', {k: round(x) if k != 'bin' else x for k, x in row.items()}, flush=True)
     results = dict(settings=dict(U=U, STEP_DN=STEP_DN, CLIP=CLIP, B0=B0, OOT=OOT,
+                                 refusal=REFUSAL, halo=HALO, room0=ROOM0, q_on_fix=Q_ON_FIX,
                                  split_on=SPLIT_ON.tolist(),
                                  IN_TRANSIT=IN_TRANSIT, iterations=iterations,
                                  col_range=col_range),
                    n_obs=n_obs, blocks={t: s['blocks'] for t, s in P['states'].items()},
                    chi2_per_obs=chi2, chi2_per_obs_group=chi2_group,
-                   b_median=np.median(b_use, -1).tolist(), knee=knee, q_on_start=q_on0,
+                   b_median=np.median(b_use, -1).tolist(), knee=knee,
+                   halo=np.asarray(v['halo']).tolist() if HALO else None, q_on_start=q_on0,
                    bloom=np.asarray(bloom).tolist(),
                    full_well=F_REF + 1000*float(v['full_z']),
                    full_well_pixel_rms=600*float(np.std(v['e_full'])),
