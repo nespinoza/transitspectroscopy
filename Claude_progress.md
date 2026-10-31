@@ -1527,3 +1527,20 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   1152. Errors from curvature x chi2/obs: ~0.8-1.2k ppm per bin, 1.5-2.1k per column; the
   scatter is consistent with them (chi2 ~10 for 6 bins vs cut). Precision limited by the
   model's misfit of the ramps (chi2/obs ~260 in transit, 530 out of transit for WASP-39).
+- [x] Real-life reduction test (17f1572: prism_share_correct.py, prism_share_lightcurves.py).
+  Detector share_fine_q30000 applied to every WASP-39 integration (21500, columns 100-112):
+  light per integration = lambda_out x s_column + dy shift (linear LS about anchors 1.0 / 0.989
+  / 0.978, then exact model), corrected = data - [model - lambda t]; ~1.5 h for 4 segments in
+  parallel. Then tso_jump_flags (window 51) + fit_ramps, rows 10-20 summed per column.
+  - Fitted s per column std ~0.01, resid rms per integration ~95 DN.
+  - Jump flags: corrected 1093, raw 1068 (not inflated by the correction).
+  - Flat-bottom depths (bins 1.08-1.28): corrected 22878, 22748, 24598, 22259, 21310, 23156
+    (errors from scatter 40-115 ppm); corrected - cut +156 / rms 926; - SOSS flat -164 / 963.
+    All 13 columns together: 22684 (cut ~22690). Uncorrected with CRDS-saturation flags:
+    -15k mean, rms 18.5k (unusable: the full pixels' groups are dropped but the charge they
+    spilled into the neighbours is not).
+  - Per column: rms ~1.8k about the cut (19.4k-24.9k) while the cut is smooth (22.5-23.0k):
+    the column-to-column scatter is systematic (~20x the photon errors), the white depth is
+    right. Same pattern as option B (per-column rms ~1.3k). Limit: the model's in-transit
+    misfit of charge between columns.
+  - Products: validation/runs/prism_multi/correct/ (~180 MB, not committed).
