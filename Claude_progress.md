@@ -1493,3 +1493,10 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   (columns 102-103, 107 near 0-9k). All rows 23.7k; the excess sits in rows 13/14/16, i.e.
   the charge moved in and out of the partly full neighbours of row 15 is mis-assigned in
   transit: row 13 keeps too much, row 14 too little relative to the model.
+  - Results (120 it each): chi2+prior 1.630e6 (20k, still falling 2e-3/it), 1.513e6 (30k),
+    1.499e6 (40k, converged); free knee fit 2.11e6, walls 2.70e6. chi2/obs (K51, TOI, PH2a/b,
+    W39, H72) 30k: 37, 104, 433/188, 616, 486. a = 33.5 / 21.1 / 13.0, b = 1: the three
+    refusal curves are the same: s = 1% at ~51k, 10% at ~53k, 27% at 54k, 68% at 55k, i.e.
+    s ~ exp(-(F - Q)/L), L ~ 1.1-1.2 kDN. Q_on is not identifiable (degenerate with a); the
+    free fit (Q_on 52.9k) was stuck with a later, sharper knee. Depths not fixed: rms 2.1-2.3k
+    ppm, mean +2.1-2.2k (in-transit chi2/obs ~250).
