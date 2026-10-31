@@ -1500,3 +1500,12 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     s ~ exp(-(F - Q)/L), L ~ 1.1-1.2 kDN. Q_on is not identifiable (degenerate with a); the
     free fit (Q_on 52.9k) was stuck with a later, sharper knee. Depths not fixed: rms 2.1-2.3k
     ppm, mean +2.1-2.2k (in-transit chi2/obs ~250).
+- Speed / accuracy (f5b357e): block Jacobian (each dataset differentiated only w.r.t.
+  detector, tau and its own lambda/bias): identical, 15 s vs 34 s. Checkpoint {prefix}_ckpt.npz
+  every iteration (restart with it as the warm start, Q_on arg '-').
+  RK2 at STEP_DN 2500 was NOT converged: whitened residual change vs 156 DN steps
+  6.8 / 4.6 / 8.9 / 17.2 (PH2a, PH2b, WASP-39, HATS-72); 1250: 3.5/2.2/1.6/6.5; 625:
+  0.7/0.5/0.3/1.2; 312: <= 0.2 (the 20-step cap had hidden it for WASP-39/HATS-72). All fits
+  so far partly absorbed integration error. Now STEP_DN 625, cap 100 (Jacobian 71 s; 312 DN:
+  141 s). Refit share_fine_q30000 (Q_on 30k fixed = exponential tail, warm from qfix30000,
+  150 it, running).
