@@ -1520,3 +1520,10 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     fine +387 / 2597 (bins alternate +-3k). Remaining problem: bin-to-bin scatter (2-3
     columns per bin), not a global offset. Row sums (fine fit): rows 13 15.3k, 14 27.9k,
     15 23.8k, 16 4.5k; all rows 23.0k.
+- [x] Option B (prism_share_depth_column.py): detector of share_fine_q30000 fixed, flat bottom,
+  lambda_in = lambda_out (1 - delta_column), bias + tau free. In-transit chi2/obs 261 (free
+  per-pixel lambda: 234; 13 depths instead of 160 rates). Bins: model - cut mean +526, rms
+  1260 (free per-pixel: +387 / 2597); model - SOSS flat bottom (x I(mu)/<I>, b 0.45) +237 /
+  1152. Errors from curvature x chi2/obs: ~0.8-1.2k ppm per bin, 1.5-2.1k per column; the
+  scatter is consistent with them (chi2 ~10 for 6 bins vs cut). Precision limited by the
+  model's misfit of the ramps (chi2/obs ~260 in transit, 530 out of transit for WASP-39).
