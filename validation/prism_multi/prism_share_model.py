@@ -532,9 +532,9 @@ def main():
                                   old[k + 1:]])
     warm = len(sys.argv) > 8 and sys.argv[8] != '-'
     target = Q_ON_FIX if Q_ON_FIX is not None else (q_on0 if warm and move else None)
-    if REFUSAL == 'exp' and warm:
-        # the length L whose exponential best matches the starting knee curve
-        v0 = prob.unpack(theta)
+    v0 = prob.unpack(theta)
+    if REFUSAL == 'exp' and warm and (float(v0['z_on']) != 0 or float(v0['beta']) != 0):
+        # from a knee fit: the length L whose exponential best matches its refusal curve
         full_g = F_REF + 1000*float(v0['full_z'])
         q = np.linspace(Q_LO, full_g, 400)
         q_on_s = (Q_LO + (full_g - Q_LO)/(1 + np.exp(-float(v0['z_on']))) if Q_ON_FIX is None
@@ -547,8 +547,7 @@ def main():
         v0['alpha'], v0['z_on'], v0['beta'] = np.log(el/L0_EXP), 0., 0.
         theta = prob.pack(v0)
         print(f'exponential refusal: starting L {el:.0f} DN', flush=True)
-        target = None
-    if target is not None:
+    if target is not None and REFUSAL != 'exp':
         # move Q_on to target and start the shape (a, b) where the refusal curve best
         # matches the starting one
         v0 = prob.unpack(theta)
