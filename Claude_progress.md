@@ -1544,3 +1544,20 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     right. Same pattern as option B (per-column rms ~1.3k). Limit: the model's in-transit
     misfit of charge between columns.
   - Products: validation/runs/prism_multi/correct/ (~180 MB, not committed).
+- [x] Model changes 1 + 2 (8420f4e, 1aee768): PRISM_REFUSAL=exp (s = exp(-(F_p - Q)/L)) and
+  PRISM_HALO=1 (fraction eta of the lost spill lands on the other pixels, exp(-r) profile with
+  lengths along rows / columns). Diagnosis (prism_share_residuals.py): faint rows 3-6 from the
+  core had a late-group excess of 2-6% of their light only in saturating targets.
+  - exp alone (share_exp, stopped at 10 it): 1.281e6 vs knee 1.292e6; L ~1.2 kDN.
+  - exp + halo (share_exp_halo, 40 + 60 it): chi2 + prior 0.941e6 (-27%); chi2/obs K51 41,
+    TOI 78, PH2 302/131, W39 316, H72 189; L 1152 DN; eta 0.064 of w_lost (0.137); halo
+    lengths 1.42 rows, 0.09 columns (across rows only). Faint-row excess -> ~0; core rows
+    13-16 unchanged (300-1700 chi2/obs) and now dominate.
+  - Option B: rms per column vs cut 1507 -> 1448; bins model - cut +526/1260 -> +293/1129;
+    in-transit chi2/obs 261 -> 249.
+  - Full reduction (correct_halo/): bins corrected - cut +156/926 -> -21/643 ppm; - SOSS flat
+    -340/748; per column rms vs cut 1705 -> 1517. The per-column pattern is nearly the same
+    with both models (102 high, 103 low, 107-109 low, 110 high): set by the core-row misfit
+    (full pixels carry no direct information, so their corrected rate is the assumed light).
+  - Figures: runs/prism_multi/diag/before_after_fit.png, before_after_pipeline.png
+    (prism_share_before_after.py, prism_share_compare.py).
