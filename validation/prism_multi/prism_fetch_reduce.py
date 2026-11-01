@@ -20,8 +20,8 @@ def main():
     mission = MastMissions(mission='jwst')
     for fs in exposures:
         products = mission.get_product_list(fs)
-        names = sorted(p['filename'] for p in products
-                       if p['filename'].startswith(fs) and p['filename'].endswith('_uncal.fits'))
+        names = sorted({p["filename"] for p in products
+                       if p["filename"].startswith(fs) and p["filename"].endswith("_uncal.fits")})
         print(fs, len(names), 'segments', flush=True)
         for name in names:
             seg = name.split('-')[1].split('_')[0]
