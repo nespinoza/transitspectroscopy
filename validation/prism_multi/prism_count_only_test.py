@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt
 
 U, L0, NA, NC = 6e4, 5000., 4, 3
 Q_MAX, MIN_FIRST, BLOCKS, GAIN, READ = float(os.environ.get('Q_MAX', 50000.)), 1000., 60, 1.40, 7.07
-BAD = {(14, 125)}                                       # (row, column): hot since 2023
+BAD = {(14, 125), (21, 130), (9, 257)}                  # (row, column): hot pixels
 
 
 def load(label):
