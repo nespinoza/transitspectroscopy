@@ -313,16 +313,23 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
                 out = out + (kernel @ (kh*v).ravel()).reshape(shape)
             return out
 
-        def solve(matvec, rhs):
+        def matrix():
             c0 = jax.lax.stop_gradient(c)
             C = jnp.zeros((n, n))
             for i, (src, tgt) in enumerate(links):
                 C = C.at[tgt, src].add(c0[i].ravel()[src])
             if kh is not None:
                 C = C + jax.lax.stop_gradient(kernel*kh.ravel()[None, :])
-            return jnp.linalg.solve(jnp.eye(n) - C, rhs.ravel()).reshape(shape)
+            return jnp.eye(n) - C
 
-        return jax.lax.custom_linear_solve(lambda v: v - apply(v), apply(lam), solve)
+        def solve(matvec, rhs):
+            return jnp.linalg.solve(matrix(), rhs.ravel()).reshape(shape)
+
+        def transpose_solve(vecmat, rhs):                  # reverse mode
+            return jnp.linalg.solve(matrix().T, rhs.ravel()).reshape(shape)
+
+        return jax.lax.custom_linear_solve(lambda v: v - apply(v), apply(lam), solve,
+                                           transpose_solve)
 
     def rate(q):
         u = q/U
