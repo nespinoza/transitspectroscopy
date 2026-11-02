@@ -536,7 +536,7 @@ def levenberg_marquardt(problem, theta, iterations, t0, label, checkpoint=None):
         D = np.maximum(np.diag(A), 1e-12)
         for _ in range(20):
             step = -np.linalg.solve(A + mu*np.diag(D), grad)
-            step = np.clip(step, -MAX_STEP, MAX_STEP)        # trust region per parameter (prior units)
+            step = np.clip(step, -MAX_STEP, MAX_STEP)       # trust region, per parameter
             r_new = res(theta + step)
             new = float(r_new @ r_new)
             if np.isfinite(new) and new < cost:
@@ -606,7 +606,8 @@ def main():
                     v0[name] = x
             if HALO and not had_halo:
                 v0['halo'] = np.array([-7., 0., 0.])
-            if set(DATASETS) != set(DATASETS_BASE):
+            reset = os.environ.get('PRISM_WARM_RESET', '1') == '1'
+            if set(DATASETS) != set(DATASETS_BASE) and reset:
                 # pixels full only in the new datasets: full well from their plateau; pixels the
                 # base datasets never took above 20 kDN: sharing and ghost back to the prior (the
                 # base fit could set them freely, and did, to absorb misfit elsewhere)
