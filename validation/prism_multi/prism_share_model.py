@@ -536,7 +536,7 @@ def levenberg_marquardt(problem, theta, iterations, t0, label, checkpoint=None):
         D = np.maximum(np.diag(A), 1e-12)
         for _ in range(20):
             step = -np.linalg.solve(A + mu*np.diag(D), grad)
-            step *= min(1., MAX_STEP/np.abs(step).max())          # trust region (prior units)
+            step = np.clip(step, -MAX_STEP, MAX_STEP)        # trust region per parameter (prior units)
             r_new = res(theta + step)
             new = float(r_new @ r_new)
             if np.isfinite(new) and new < cost:
