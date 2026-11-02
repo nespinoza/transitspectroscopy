@@ -36,7 +36,8 @@ pixels of the window).
   o (n_h = n_v = 2, n_d = 4), f_o,p = 1 - exp(-(b_o1,p u_p + b_o2,p u_p^2)) in [0, 1)
   (u = Q_p/U; ~ b_o1 u + b_o2 u^2 when small). A constant part is not identifiable (the
   lambda map absorbs it), so the fractions vanish at Q = 0.
-- f_g,p = clip(g1 u + g2 u^2 + g3 u^3, 0, 1): the fraction never recorded ("ghost"), per pixel
+- f_g,p = clip(g1 u + ... + gK u^K, 0, 1) (K = N_GHOST, 3 by default): the fraction never
+  recorded ("ghost"), per pixel
   (initial: CRDS linearity, 1 - 1/crds'(Q)). For the mean ramps a lost fraction and a read-out
   non-linearity are the same thing (both give x(lambda t) of one pixel), so there is no
   separate read-out curve.
@@ -97,8 +98,24 @@ OOT = {'kepler51': ('kepler51_04101', [(500, 4800), (10300, 10700)]),
        'ph2b': ('ph2_04102', [(14800, 20000)]),
        'wasp39': ('wasp39_04101', [(500, 8200), (15900, 21500)]),
        'hats72': ('hats72_04101', [(500, 7400), (19400, 23600)])}
+# training set added 2026-11-01 (prism_fetch_reduce.py): out of transit / eclipse
+OOT_NEW = {'trappist1a': ('trappist1_1331o001_04101', [(500, 4700), (7500, 10497)]),
+           'trappist1b': ('trappist1_1331o002_04101', [(500, 4500), (7000, 10497)]),
+           'trappist1c': ('trappist1_1331o003_04101', [(500, 5000), (7800, 10497)]),
+           'trappist1d': ('trappist1_1331o104_04101', [(500, 5300), (7900, 10497)]),
+           'teegarden': ('teegarden_04101', [(500, 15000), (16800, 26365)]),
+           'lp791': ('lp791_04101', [(500, 4500), (7300, 8175)]),
+           'wasp103': ('wasp103_04102', [(500, 7500), (14800, 25791)]),
+           'toi4010': ('toi4010_04102', [(500, 4600), (9600, 11583)]),
+           'wd0145': ('wd0145_03101', [(60, 467)]),
+           'toi3984': ('toi3984_04101', [(500, 7500), (14000, 18105)]),
+           'kepler167': ('kepler167_04101', [(500, 22368)])}
 IN_TRANSIT = ('wasp39_04101', [(11240, 14240)])          # flat bottom, for the depths only
+DATASETS_BASE = tuple(OOT)
+if os.environ.get('PRISM_DATASETS', 'base') == 'all':
+    OOT.update(OOT_NEW)
 DATASETS = tuple(OOT)
+N_GHOST = int(os.environ.get('PRISM_NGHOST', '3'))       # ghost (non-linearity) polynomial order
 
 
 def load_state(directory, pattern, ranges):
@@ -165,13 +182,18 @@ def prepare(directory, col_range=None):
         for dx in (-1, 0, 1):
             near_bad |= np.roll(np.roll(bad, dy, 0), dx, 1)
     use = interior & ~near_bad
-    plateaus = []
-    for t in ('wasp39', 'hats72', 'ph2a', 'ph2b'):
+    plateaus = {}
+    for t in DATASETS:                             # every dataset in which a pixel plateaus
         x = states[t]['x']
         inc = np.diff(np.concatenate([np.zeros((1, nr, nc)), x]), axis=0)
-        plateaus.append(np.where((inc[-1] < 0.2*inc[0]) & (x[-1] > 45e3), x[-1], np.nan))
+        plateaus[t] = np.where((inc[-1] < 0.2*inc[0]) & (x[-1] > 45e3), x[-1], np.nan)
     with np.errstate(all='ignore'):
-        full = np.nanmedian(np.stack(plateaus), axis=0)
+        full = np.nanmedian(np.stack(list(plateaus.values())), axis=0)
+        full_new_only = (np.all([~np.isfinite(plateaus[t]) for t in DATASETS_BASE], axis=0)
+                         & np.isfinite(full))
+    peak_base = np.max([states[t]['x'][-1] for t in DATASETS_BASE], axis=0)
+    peak_all = np.max([states[t]['x'][-1] for t in DATASETS], axis=0)
+    extrapolated = (peak_base < 20e3) & (peak_all > 20e3)     # high charge only in new data
     full = np.where(np.isfinite(full), full, np.nanmedian(full))
     lin = fits.getdata(CRDS/'jwst_nirspec_linearity_0024.fits', 'COEFFS').astype(float)
     r0 = ROWS[0] - 1
@@ -183,10 +205,10 @@ def prepare(directory, col_range=None):
     y = 1 - 1/dcrds(np.broadcast_to(grid, (30, nr, nc)))
     u = np.broadcast_to(grid/U, y.shape)
     A = np.stack([u, u**2, u**3], -1)                                  # (30, r, c, 3)
-    ghost = np.zeros((nr, nc, 3))
+    ghost = np.zeros((nr, nc, N_GHOST))             # base: 3-term fit; higher orders start at 0
     for i in range(nr):
         for j in range(nc):
-            ghost[i, j] = np.linalg.lstsq(A[:, i, j], y[:, i, j], rcond=None)[0]
+            ghost[i, j, :3] = np.linalg.lstsq(A[:, i, j], y[:, i, j], rcond=None)[0]
     lam = {}
     for t in DATASETS:
         x = states[t]['x']
@@ -210,7 +232,8 @@ def prepare(directory, col_range=None):
         tt = np.arange(1, q.shape[0] + 1)[:, None, None]
         k_used = tt <= np.maximum(kept, 1)[None]
         lam_cut[t] = np.where(k_used, q*tt, 0).sum(0)/np.where(k_used, tt**2, 0).sum(0)
-    return dict(states=states, use=use, full=full, ghost=ghost, lam=lam, white=white,
+    return dict(states=states, use=use, full=full, full_new_only=full_new_only,
+                extrapolated=extrapolated, ghost=ghost, lam=lam, white=white,
                 wl=wl, edges=edges, column_bin=column_bin, lam_cut=lam_cut, r0=r0, c0=c0,
                 shape=(nr, nc))
 
@@ -298,7 +321,7 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
                           for (dy, dx), _, _, _ in DIRECTIONS])
         weight = spill[:, None, None]*room
         spill_p = weight/weight.sum(0)*spill.sum()
-        f_g = jnp.clip(g[0]*u + g[1]*u**2 + g[2]*u**3, 0., 1.)
+        f_g = jnp.clip(sum(g[k]*u**(k + 1) for k in range(len(g))), 0., 1.)
         f = [1 - jnp.exp(-jnp.maximum(b[o, 0]*u + b[o, 1]*u**2, 0.)) for o in range(3)]
         total = f[0] + f[1] + f[2] + f_g
         norm = jnp.maximum(total, 1.)
@@ -320,11 +343,42 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
     return x
 
 
+def layout(n, datasets, n_ghost=None, halo=None, detector=True):
+    """Parameter names and shapes, in order (detector block, tau, per-dataset lambda and bias)."""
+    n_ghost = N_GHOST if n_ghost is None else n_ghost
+    halo = HALO if halo is None else halo
+    sizes = [('b_log', (3, 2, n)), ('e_g', (n_ghost, n)), ('e_full', (n,)), ('full_z', ()),
+             ('z_on', ()), ('alpha', ()), ('beta', ()), ('bloom_logit', (4,))] + (
+                 [('halo', (3,))] if halo else []) if detector else []
+    sizes += [('tau', (len(datasets),))]
+    sizes += [(f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
+    return sizes
+
+
+def warm_values(old, n, datasets):
+    """Parameters of an earlier fit (theta) by name, trying the layouts used so far (base or
+    all datasets, ghost order 3 or N_GHOST, with or without halo); None when none matches."""
+    for ds in (DATASETS_BASE, datasets):
+        for n_ghost in (3, N_GHOST):
+            for halo in (False, True):
+                sizes = layout(n, ds, n_ghost, halo)
+                if sum(int(np.prod(sh)) for _, sh in sizes) != old.size:
+                    continue
+                values, i = {}, 0
+                for name, sh in sizes:
+                    k = int(np.prod(sh))
+                    values[name] = old[i:i + k].reshape(sh)
+                    i += k
+                values['tau'] = dict(zip(ds, values['tau']))
+                return values, halo
+    return None, None
+
+
 class Problem:
     """Whitened residuals of a set of datasets (use pixels, all groups) and of the priors, as
     a function of one parameter vector. Parameters (n = pixels in the likelihood):
     b_log (3, 2, n): b = B0 exp(b_log), prior b_log ~ N(0, 1.5); bloom_logit (4,): softmax of
-    (logits + log BLOOM0[:4], log BLOOM0[4]), prior N(0, 2); e_g (3, n): g = CRDS ghost +
+    (logits + log BLOOM0[:4], log BLOOM0[4]), prior N(0, 2); e_g (N_GHOST, n): g = CRDS ghost +
     0.2 e_g; full_z: F = F_REF + 1000 full_z, N(0, 3); e_full (n): F_p = F + 600 e_full;
     z_on: Q_on = Q_LO + (F - Q_LO) sigmoid(z_on), N(0, 2); alpha, beta: a = 1 + exp(alpha),
     b = 1 + exp(beta), N(0, 2); tau (datasets): N(0, 0.1);
@@ -349,13 +403,7 @@ class Problem:
                                              / STEP_DN), 2, N_SUB_MAX)) for t in datasets}
         self.ghost0 = jnp.asarray(np.moveaxis(P['ghost'], -1, 0))
         self.full0 = jnp.asarray(P['full'])
-        sizes = [] if detector else [('b_log', (3, 2, n)), ('e_g', (3, n)), ('e_full', (n,)),
-                                     ('full_z', ()),
-                                     ('z_on', ()), ('alpha', ()), ('beta', ()),
-                                     ('bloom_logit', (4,))] + (
-                                         [('halo', (3,))] if HALO else [])
-        sizes += [('tau', (len(datasets),))]
-        sizes += [(f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
+        sizes = layout(n, datasets, detector=not detector)
         self.sizes = sizes
         self.n_par = int(sum(np.prod(s) for _, s in sizes))
         self.offsets = dict(zip([name for name, _ in sizes],
@@ -383,7 +431,7 @@ class Problem:
         b = jnp.zeros((3, 2) + self.shape).reshape(3, 2, -1).at[..., self.idx].set(
             B0*jnp.exp(v['b_log'])).reshape((3, 2) + self.shape)
         g = jnp.stack([self.put(self.ghost0[k], self.ghost0[k].ravel()[self.idx]
-                                + 0.2*v['e_g'][k]) for k in range(3)])
+                                + 0.2*v['e_g'][k]) for k in range(N_GHOST)])
         full = F_REF + 1000.*v['full_z'] + self.put(self.full0 - F_REF, 600.*v['e_full'])
         logits = jnp.concatenate([v['bloom_logit'], jnp.zeros(1)]) + jnp.log(BLOOM0)
         bloom = jax.nn.softmax(jnp.where(jnp.asarray(SPLIT_ON), logits, -1e30))
@@ -510,7 +558,7 @@ def main():
           flush=True)
     prob = Problem(P, DATASETS)
     n = prob.n
-    start = {'b_log': jnp.zeros((3, 2, n)), 'e_g': jnp.zeros((3, n)), 'full_z': 0.,
+    start = {'b_log': jnp.zeros((3, 2, n)), 'e_g': jnp.zeros((N_GHOST, n)), 'full_z': 0.,
              'e_full': jnp.asarray((P['full'].ravel()[prob.idx] - F_REF)/600.),
              'z_on': np.log((q_on0 - Q_LO)/(F_REF - q_on0)), 'alpha': 0., 'beta': 0.,
              'bloom_logit': jnp.zeros(4), 'halo': jnp.array([-3., 0., 0.]),
@@ -522,6 +570,35 @@ def main():
         # beta now are); the linear knee is Q_on = F - W, a = b = 1
         # or from a knee fit (same layout)
         old = np.load(sys.argv[8])['theta']
+        known, had_halo = warm_values(old, n, DATASETS)
+        if known is not None:
+            # by name: new ghost orders start at 0, new datasets at their data, a new halo weak
+            v0 = {k: np.array(x) for k, x in start.items()}
+            for name, x in known.items():
+                if name == 'tau':
+                    v0['tau'] = np.array([x.get(t, 0.) for t in DATASETS])
+                elif name == 'e_g':
+                    v0['e_g'][:len(x)] = x[:N_GHOST]
+                elif name in v0:
+                    v0[name] = x
+            if HALO and not had_halo:
+                v0['halo'] = np.array([-7., 0., 0.])
+            if set(DATASETS) != set(DATASETS_BASE):
+                # pixels full only in the new datasets: full well from their plateau; pixels the
+                # base datasets never took above 20 kDN: sharing and ghost back to the prior (the
+                # base fit could set them freely, and did, to absorb misfit elsewhere)
+                f_global = F_REF + 1000*float(v0['full_z'])
+                new_full = P['full_new_only'].ravel()[prob.idx]
+                v0['e_full'] = np.where(new_full, (P['full'].ravel()[prob.idx] - f_global)/600,
+                                        v0['e_full'])
+                ext = P['extrapolated'].ravel()[prob.idx]
+                v0['e_g'] = np.where(ext[None], 0., v0['e_g'])
+                v0['b_log'] = np.where(ext[None, None], 0., v0['b_log'])
+                print(f'full wells from new plateaus: {int(new_full.sum())} pixels; sharing and '
+                      f'ghost reset (below 20 kDN in the base data, above in new): '
+                      f'{int(ext.sum())} pixels', flush=True)
+            old = np.asarray(prob.pack(v0))
+            print(f'warm start by name ({len(known)} blocks; halo before: {had_halo})', flush=True)
         k = 10*n + 1
         if HALO and old.size == prob.n_par - 3:          # fit without halo: start a weak one
             old = np.r_[old[:k + 7], -7., 0., 0., old[k + 7:]]
