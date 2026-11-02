@@ -1,0 +1,353 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\newcommand{\dd}{\mathrm{d}}
+
+\title{The PRISM detector model, version 3:\\
+what happens to the charge, and how we fit it to 16 datasets}
+\author{Working notes (\texttt{prism\_share\_model.py},
+\texttt{prism\_share\_reduced.py})}
+\date{2 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+One forward model, \emph{light in, recorded ramp out}, for the NIRSpec PRISM SUB512 pixels where
+bright spectra saturate. It is fitted out of transit to 16 time series that put the same pixels
+through very different histories (rates of 1--19\,kDN per group, 3--33 groups, three trace rows,
+FGK to M8 spectra), and is then applied to the transits: WASP-39\,b (SOSS gives the truth) and
+TRAPPIST-1. Version 3 differs from the October model in four ways, each forced by a plot of the
+data: (1) each pixel's own non-linearity is the CRDS \emph{uniform-light limit}, (2) refusal near
+full well is one exponential, (3) the charge a full pixel cannot keep partly lands several rows
+away (a halo), and (4) the fit starts from the global solution found by many random starts of a
+reduced problem.
+\end{abstract}
+
+\section{The picture first}
+
+Think of a pixel as a bucket that photo-electrons fall into. Four things can happen to an
+electron that arrives:
+\begin{enumerate}
+\item \textbf{It is kept and recorded.} This is the linear part of the ramp.
+\item \textbf{It is lost} (never recorded). The fraction grows with how much charge the bucket
+  already holds. Measured on flats (uniform light), this is the classic non-linearity: about 10\%
+  of the arriving charge at 15\,kDN, 25\% at 40\,kDN, 40\% at 55\,kDN
+  (Fig.~\ref{fig:ingredients}, left).
+\item \textbf{It is handed to a neighbour} (sharing): stored charge pushes arriving electrons
+  sideways. Under uniform light every pixel gives as much as it receives, so flats cannot see
+  it. Under a spectrum, the bright core gives more than it gets back, so its ramp bends more
+  than the flats say, and its fainter neighbours rise.
+\item \textbf{It is refused} because the bucket is full. A full pixel is a wall: it refuses its own
+  photocurrent and whatever its neighbours send, and passes it on (spill). Most goes to the rows
+  above and below, some is lost, and a little lands up to a few rows away (halo).
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.15, every node/.style={font=\small}]
+  \foreach \r in {0,...,6} \foreach \c in {0,...,4} \draw[gray!55] (\c,-\r) rectangle ++(1,-1);
+  % core row (full) and neighbour
+  \fill[red!22] (0,-3) rectangle ++(5,-1);
+  \fill[blue!10] (0,-2) rectangle ++(5,-1);
+  \fill[blue!10] (0,-4) rectangle ++(5,-1);
+  \node[red!60!black] at (-1.2,-3.5) {full row};
+  \node[blue!60!black] at (-1.2,-2.5) {neighbours};
+  \node[blue!60!black] at (-1.2,-4.5) {neighbours};
+  % photons
+  \foreach \x in {2.3,2.5,2.7} \draw[-{Stealth},orange,thick] (\x,0.7) -- (\x,0.05);
+  \node[orange] at (2.5,0.95) {photocurrent $\lambda_p$};
+  % sharing from a non-full pixel (row 1)
+  \fill[green!12] (2,-1) rectangle ++(1,-1);
+  \draw[-{Stealth},thick,green!50!black] (2.5,-1.1) -- (2.5,-0.65);
+  \draw[-{Stealth},thick,green!50!black] (2.5,-1.9) -- (2.5,-2.35);
+  \draw[-{Stealth},green!50!black] (2.9,-1.5) -- (3.35,-1.5);
+  \draw[-{Stealth},green!50!black] (2.1,-1.5) -- (1.65,-1.5);
+  \node[green!40!black,anchor=west,align=left] at (5.3,-1.3) {\textbf{sharing} $f_o(Q)$ of the
+    accepted charge\\ to the 2+2+4 neighbours (grows with $Q$)};
+  \draw[green!40!black] (5.25,-1.4) -- (3.4,-1.5);
+  \draw[-{Stealth},gray,dashed,thick] (2.8,-1.8) -- (4.3,-0.35);
+  \node[gray!50!black,anchor=west] at (5.3,-0.3) {\textbf{lost} $f_g(Q)$ (CRDS uniform-light limit)};
+  % spill from full row
+  \draw[-{Stealth},very thick,red!70!black] (2.5,-3.1) -- (2.5,-2.55);
+  \draw[-{Stealth},very thick,red!70!black] (2.5,-3.9) -- (2.5,-4.45);
+  \draw[-{Stealth},thick,red!70!black] (2.9,-3.5) -- (3.4,-3.5);
+  \node[red!60!black,anchor=west,align=left] at (5.3,-3.4) {\textbf{spill}: what a full pixel
+    refuses, $s(Q)$,\\ split: row $-1$, row $+1$, along the row, diagonal, lost};
+  \draw[red!60!black] (5.25,-3.45) -- (3.45,-3.5);
+  % halo
+  \draw[-{Stealth},purple,thick,densely dotted] (1.5,-3.9) .. controls (1.2,-4.8) .. (1.5,-5.55);
+  \draw[-{Stealth},purple,thick,densely dotted] (1.5,-3.1) .. controls (1.2,-2.2) .. (1.5,-1.45);
+  \node[purple!80!black,anchor=west,align=left] at (5.3,-5.3) {\textbf{halo}: a fraction $\eta$ of
+    the ``lost'' spill lands\\ on other pixels, $\propto e^{-r}$, about 1.5 rows};
+  \draw[purple!80!black] (5.25,-5.35) -- (1.6,-5.4);
+  \node at (2.5,-7.4) {column (wavelength) $\rightarrow$};
+  \node[rotate=90] at (-2.2,-3.5) {row (spatial)};
+\end{tikzpicture}
+\caption{Where arriving charge goes. Below full well: kept, lost (grey) or shared (green).
+At full well: refused and spilled (red), mostly to the rows above and below, with part of the
+otherwise lost charge landing a few rows away (purple). Every pixel treats arriving charge alike,
+whatever its origin (photons, sharing, spill, halo).}
+\label{fig:picture}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_v3_ingredients.pdf}
+\caption{The three charge-dependent ingredients, for the pixels of the reduced problem (columns
+105--107). Left: lost fraction, fixed at each pixel's CRDS uniform-light limit. Middle: sharing
+at the multi-start solution (only across rows, growing as $Q^2$). Right: refusal, a sharp
+exponential edge just below full well.}
+\label{fig:ingredients}
+\end{figure}
+
+\section{What the data told us (and why the model looks like this)}
+
+\paragraph{The response depends on the accumulated charge, not on the rate.}
+Figure~\ref{fig:count} plots, for the brightest pixel of each column in 14 datasets, the observed
+counts against the linear counts $\lambda t$. Rates differ by $16\times$ (1.1 to 18.6\,kDN per
+group) and ramps from 3 to 33 groups, yet all fall on one curve. Comparing the long ramps (WD
+0145+234, 33 groups; Kepler-51, 17 groups) with the short ones \emph{on the same pixels} gives
+agreement to $\sim10^{-3}$ up to 46\,kDN. So the model needs no rate or time term: every
+ingredient is a function of $Q$. (An earlier claim of a rate effect was a fitting artefact: a
+4-coefficient pixel curve could not follow the finely sampled long ramps.) The same plot shows
+the exceptions the model must handle or mask: pixels next to a full core receive spill and reach
+full well early (purple), and a pixel that turned hot after mid-2022 (row 14, column 125; also
+rows 21/130 and 9/257) is masked.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_v3_count.png}
+\caption{Observed against linear counts, brightest pixel per column. Blue/orange: the long ramps;
+grey: 4--7 group ramps; purple: neighbours of a full core (spill in); red crosses: the hot pixel.}
+\label{fig:count}
+\end{figure}
+
+\paragraph{The CRDS linearity is the uniform-light limit; the core falls below it.}
+Under uniform illumination sharing and spill cancel, so the flats behind the CRDS linearity
+measure each pixel's own response. Figure~\ref{fig:crds} compares the brightest pixels with the
+CRDS prediction for the same pixel: agreement to $\pm0.5\%$ up to $\sim$25\,kDN, then the core
+falls below, by 1\% at 37\,kDN and 2--3\% at 45--60\,kDN, alike in all datasets. That deficit
+is the net charge migrating out of the core, and its onset is where Goudfrooij et al.\ place
+charge migration in NIRISS. Hence: the lost fraction is anchored at CRDS, and the deficit must
+come from sharing, refusal and spill.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_v3_crds.png}
+\caption{Right: brightest pixel per column against its CRDS uniform-light prediction. The common
+deficit above $\sim$25\,kDN is charge leaving the core.}
+\label{fig:crds}
+\end{figure}
+
+\paragraph{The 16 datasets cover the regimes TRAPPIST-1 and WASP-39 need.}
+Figure~\ref{fig:training}: WASP-39 is deep in saturation (full from group 2--3 over 85 columns);
+TRAPPIST-1 only reaches full well in its last groups (columns 97--133), as do Teegarden's star
+and LP\,791-18, whose spectra make the edge of the full region move across columns during the
+ramp; WD\,0145 fills slowly in 33 groups; WASP-103 and TOI-4010 put the trace on rows 17 and
+13--14.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_v3_training.png}
+\caption{Left: brightest-pixel ramps at column 106 (solid: the original six datasets; dashed: the
+ten added). Right: charge at the last group across columns (grey band: the fitted window).}
+\label{fig:training}
+\end{figure}
+
+\section{Equations}
+
+Charge in DN, time in group times, $u=Q/U$ with $U=6\times10^4$\,DN. The window is 15 rows
+$\times$ (fitted columns $+2$); the outer ring is simulated but not fitted.
+
+\paragraph{What arrives.} At pixel $p$ arrives its photocurrent plus what its neighbours send,
+$A_p=\lambda_p+I_p$. The incoming flow $I$ solves, at every instant,
+\[
+I_p=\sum_{\rm off} c_{{\rm off},\,p-{\rm off}}\;A_{p-{\rm off}}
+\;+\;\sum_{q} K_{pq}\,\eta\,w_{\rm lost}\,s_q\,A_q ,
+\]
+a linear system over the window solved exactly (dense solve; implicit derivatives). The first sum
+runs over the 8 neighbours, with
+\[
+c_{{\rm off},q} = \underbrace{s_q\,w_{\rm off}}_{\text{spill}}
++\underbrace{(1-s_q)\,\frac{f_{o,q}}{\max(T_q,1)}\,\omega_o}_{\text{sharing}},
+\qquad \omega_h=\omega_v=\tfrac12,\ \omega_d=\tfrac14,
+\]
+where $o$ is the orientation of the offset (along the row $h$, across rows $v$, diagonal $d$) and
+the spill split is one global simplex: $w_{(\mp1,0)}=w_{\mp1}$ (rows above/below),
+$w_{(0,\pm1)}=w_h/2$, $w_{(\pm1,\pm1)}=w_d/4$, with $w_{-1}+w_{+1}+w_h+w_d+w_{\rm lost}=1$.
+
+\paragraph{Refusal.}
+\[
+s(Q)=\exp\!\left(-\frac{\max(F_p-Q,\,0)}{L}\right):
+\]
+$\sim$1\% at $F-4.6L$, 10\% at $F-2.3L$, 1 at $F$. One length $L$ for all pixels; per-pixel full
+wells $F_p=F+600\,e_{F,p}$. (The October knee had an onset $Q_{\rm on}$ that the data could not
+determine; fits converged to this exponential edge whatever $Q_{\rm on}$.)
+
+\paragraph{Sharing and loss.}
+\[
+f_{o,p}(Q)=1-\exp\!\bigl[-\max(b_{o1,p}u+b_{o2,p}u^2,0)\bigr],\qquad
+f_{g,p}(Q)=\operatorname{clip}\Bigl(\sum_{k=1}^{6}g_{k,p}\,u^k,\,0,\,1\Bigr),
+\]
+\[
+g_{k,p}=g^{\rm CRDS}_{k,p}+0.02\,e_{g,kp},\qquad
+\sum_k g^{\rm CRDS}_{k,p}u^k \approx 1-\frac{c_{1,p}}{\mathrm{crds}_p'(Q)}\ \ (0\text{--}55\,\text{kDN}),
+\]
+$T_p=f_{h,p}+f_{v,p}+f_{d,p}+f_{g,p}$; where $T_p>1$ all fractions are divided by $T_p$. The
+sharing fractions vanish at $Q=0$ (a constant sharing kernel only redistributes the unknown
+rates). Dividing by $c_1$ removes the CRDS normalisation (its linear coefficient is 0.96), which
+the free rates absorb anyway.
+
+\paragraph{Halo.} $K_{pq}\propto\exp\bigl[-\sqrt{(\Delta y/L_{\rm row})^2+(\Delta x/L_{\rm
+col})^2}\bigr]$, normalised over the infinite plane without the source pixel (charge landing
+outside the window is lost); columns beyond the window send as the nearest window column (the
+spectrum changes slowly along the dispersion).
+
+\paragraph{Charge equation.}
+\[
+\boxed{\;\frac{\dd Q_p}{\dd t}=\bigl(1-s_p\bigr)\,A_p\,\Bigl(1-\frac{T_p}{\max(T_p,1)}\Bigr)\;}
+\]
+integrated from the reset with midpoint (RK2) steps of at most 625\,DN for the brightest pixel
+(coarser steps were not converged at the $\sim$5--17$\sigma$ level).
+
+\paragraph{Recorded counts.}
+$x_{d,p,k}=Q_p(t_k)+60\,e_{b,dp}\,[k=0]$, $t_k=k+1+\tau_d$: a bias residual in the first group
+and a small first-read offset per dataset. Charge is conserved except through $f_g$, $w_{\rm
+lost}(1-\eta)$, and the edge of the window.
+
+\section{Data and likelihood}
+
+For each dataset, the median ramp of the out-of-transit blocks (20 integrations each): transits,
+eclipses and the first 500 integrations are excluded. The likelihood uses the increments of all
+groups of every fitted pixel (not the ring, not CRDS-flagged or hot pixels or their neighbours),
+with the covariance of each pixel's increments measured from consecutive-block differences:
+variance and the correlation between neighbouring increments (they share one read; faint pixels
+$\approx-0.34$, bright pixels $-0.2$ to $+0.3$ from jitter), clipped to $\pm0.45$. Typical
+noise: 0.2--0.5\,DN per increment for faint pixels, 1--3\,DN for bright ones (precision
+$\sim$$10^{-4}$), 0.2--2\,DN on full-pixel plateaus. No model-error floor (to be revisited: with
+residuals of 30--100$\sigma$ the weights are set by whatever is most precise, e.g.\ plateaus).
+
+\begin{center}
+\small
+\begin{tabular}{llrrl}
+\toprule
+dataset & program & groups & core at col.\ 106 & regime \\
+\midrule
+Kepler-51 & 2454 & 17 & 2.2\,kDN/group & linear to $\sim$35\,kDN \\
+TOI-3714 & 3171 & 4 & 10.6 & up to 38\,kDN \\
+PH2 (Kepler-86) a, b & 3235 & 6 & 13.5 & full in group 6 \\
+WASP-39 & 1366 & 5 & 28 & full from group 2 \\
+HATS-72 & 5924 & 3 & 34 & full in group 2 \\
+TRAPPIST-1 (4 visits) & 1331 & 5 & 16 & full in group 4--5 \\
+Teegarden's star & 3784 & 7 & 13 & full in group 6, two groups after \\
+LP\,791-18 & 1201 & 6 & 13 & full in group 6 \\
+WASP-103 & 5022 & 5 & 18 (row 17) & full in group 4 \\
+TOI-4010 & 5894 & 5 & 27 (rows 13--14) & full in group 3 \\
+WD\,0145+234 & 1647 & 33 & 1.2 & slow fill to $\sim$38\,kDN \\
+TOI-3984 & 3171 & 4 & 9.7 & up to 35\,kDN \\
+Kepler-167 & 6491 & 6 & 6.0 & up to 33\,kDN \\
+\bottomrule
+\end{tabular}
+\end{center}
+Held out for validation: the other 23 TRAPPIST-1 visits, LP\,890-9 (25 visits), and the remaining
+public SUB512 exposures.
+
+\section{Parameters}
+
+\begin{center}
+\begin{tabular}{llrrl}
+\toprule
+ & meaning & full fit & reduced & prior \\
+\midrule
+\multicolumn{5}{l}{\emph{global physics}}\\
+$L$ & refusal length & 1 & 1 & $1000\,e^{\alpha}$, $\alpha\sim N(0,2)$\\
+$F$ & full well & 1 & 1 & $55400+1000z$, $z\sim N(0,3)$ \\
+$w$ & spill split & 4 & 4 & logits $N(0,2)$ \\
+$\eta,L_{\rm row},L_{\rm col}$ & halo & 3 & 3 & weak \\
+$b_{o1},b_{o2}$ & sharing laws & $6\times160$ & 6 (shared) & $0.01\,e^{z}$ \\
+\multicolumn{5}{l}{\emph{per pixel}}\\
+$e_{g}$ & deviation from CRDS & $6\times160$ & fixed at 0 & $N(0,1)$, scale 0.02 \\
+$e_{F}$ & full-well offset & 160 & from plateaus & $N(0,1)$, scale 600\,DN \\
+\multicolumn{5}{l}{\emph{per pixel and dataset (nuisance)}}\\
+$\lambda$, $e_b$ & light, bias residual & $2\times160\times17$ & $2\times33\times8$ & broad \\
+$\tau_d$ & first-read offset & 17 & 8 & $N(0,0.1)$ \\
+\midrule
+ & total & 7548 & 551 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+72\% of the full fit's parameters are the light and bias of each pixel in each dataset; only
+$\sim$15 are the physics shared by everything.
+
+\section{How we fit it}
+
+\paragraph{Why plain least squares struggled.} Each likelihood of the full problem costs 7.8\,s
+(the flow solve is a dense $225\times225$ system at each of 30--60 steps per group), a Jacobian
+480\,s. Started far from the solution, Levenberg--Marquardt took huge steps that drove parameters
+to unphysical values (sharing coefficients $\sim e^{60}$), where derivatives overflow, and then
+stalled. Pixels the old data never illuminated had wandered to ``lose everything above
+15\,kDN''. Two guards are now in place: steps are clipped to one prior unit per parameter, and
+steep barriers stop numerical runaways far outside any fitted value.
+
+\paragraph{Stage 1: find the global solution on a reduced problem.} Same physics, but 3 columns
+(105--107), one dataset of each kind (WD\,0145, Kepler-167, TRAPPIST-1, Teegarden, WASP-103,
+TOI-4010, WASP-39, HATS-72), sharing laws shared by all pixels, the lost fraction fixed at CRDS
+and full wells fixed at the measured plateaus: 15 global parameters plus the nuisance. One
+likelihood costs $\sim$0.3\,s, an iteration $\sim$3\,s. 24 starts drawn at random over the
+plausible range of every global (Fig.~\ref{fig:multistart}): \textbf{22 converge to the same
+solution}, one is a 2.6\% better variant of it, one finds a different valley 4\% worse, one
+stalls. So the landscape has one dominant valley; the earlier troubles were starts and steps.
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+global (multi-start solution) & value \\
+\midrule
+refusal length $L$ & 920\,DN \\
+full well $F$ & 56\,435\,DN \\
+spill: row $-1$, row $+1$, along the row, diagonal, lost & 0.40, 0.38, 0.00, 0.00, 0.22 \\
+halo: $\eta$, $L_{\rm row}$, $L_{\rm col}$ & 0.09, 1.6 rows, $\sim$30 columns \\
+sharing & across rows only, $b_{v2}=0.15$ ($\propto Q^2$) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Caveat: a 3-column window cannot see spill along the row (charge leaving sideways leaves the
+window, like lost charge), so ``no spill along the row'' and the very wide halo may be artefacts
+of the window; a 7-column multi-start is running to check (the 13-column fits had 44\% along the
+row).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig_v3_multistart.png}
+\caption{24 random starts of the reduced problem: final $\chi^2$ (relative to the best) against
+each global. Parameters driven to $-10$ (sharing terms) are switched off: the data do not want
+them, and their exact value no longer matters.}
+\label{fig:multistart}
+\end{figure}
+
+\paragraph{Stage 2: refine on everything.} From the stage-1 solution: full 13-column window, all
+16 datasets, per-pixel sharing and deviations from CRDS switched on, per-pixel full wells free;
+Levenberg--Marquardt with the step clip. Optionally, nested sampling of the 15 globals on the
+reduced problem (now cheap enough) for honest uncertainties and degeneracies.
+
+\paragraph{Stage 3: apply.} With the detector fixed, correct every integration of WASP-39 and
+TRAPPIST-1 (light per integration fitted, then corrected $=$ data $-$ [model $-$ linear ramp]),
+run jump detection and ramp fitting as in a normal reduction, and compare WASP-39 with SOSS
+through a proper transit fit. The target is tens of ppm.
+
+\section{Open questions}
+\begin{itemize}
+\item Is the along-the-row spill real (13 columns) or absent (3 columns)? The 7-column run decides.
+\item With residuals of 30--100$\sigma$, should the likelihood carry a model-error floor during
+  the search, removed for the final fit?
+\item How far do the fitted per-pixel non-linearities depart from CRDS, and do the departures
+  look like CRDS errors (coherent) or noise?
+\item The core rows next to full pixels still carry most of the misfit (the hand-off when a pixel
+  fills looks sharper in the data than in the model).
+\end{itemize}
+
+\end{document}
