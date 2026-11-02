@@ -62,7 +62,7 @@ lambda and bias free per pixel; depth per bin = 1 - sum lambda_in/sum lambda_out
       [fixed Q_on in DN (profile of the onset); - for free]
       (subarray columns; default all)
 """
-import sys, os, json, time, glob
+import sys, os, json, time, glob, itertools
 from pathlib import Path
 import numpy as np
 import jax
@@ -82,7 +82,8 @@ REFUSAL = os.environ.get('PRISM_REFUSAL', 'knee')
 HALO = os.environ.get('PRISM_HALO', '0') == '1'
 HALO_L0, L0_EXP = 3., 1000.     # halo length scale (pixels), refusal length (DN) at zero
 HALO_REACH = 40                                          # virtual columns beyond the window
-DETECTOR = ('b_log', 'e_g', 'e_full', 'full_z', 'z_on', 'alpha', 'beta', 'bloom_logit', 'halo')
+DETECTOR = ('b_log', 'e_g', 'e_full', 'full_z', 'z_on', 'alpha', 'beta', 'bloom_logit', 'halo',
+            'g_shape')
 N_SUB_MAX = 100                                         # cap on RK2 steps per group
 BLOOM0 = np.array([0.25, 0.25, 0.05, 0.05, 0.4])         # row - 1, row + 1, h, d, lost
 SPLIT_NAMES = ('row-1', 'row+1', 'h', 'd')
@@ -121,6 +122,10 @@ BARRIER, MAX_STEP = 1e3, 1.0      # barrier prior slope; largest parameter chang
 # the per-pixel deviation from it (g = base + GHOST_SCALE e_g, e_g ~ N(0, 1))
 GHOST_BASE = os.environ.get('PRISM_GHOST_BASE', '3')
 GHOST_SCALE = float(os.environ.get('PRISM_GHOST_SCALE', '0.2'))
+# global shape shift of the ghost base, PRISM_GSHAPE = number of shared correction terms (0: off):
+# g_k = base_k s^k (base at s Q; s = exp(g_shape[0])) + GHOST_SCALE (g_shape[k] + e_g[k]); the
+# per-pixel e_g perturb each pixel's coefficients around the shifted shape
+G_SHAPE = int(os.environ.get('PRISM_GSHAPE', '0'))
 
 
 def load_state(directory, pattern, ranges):
@@ -360,13 +365,20 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
     return x
 
 
-def layout(n, datasets, n_ghost=None, halo=None, detector=True):
+def g_shape_prior(g_shape):
+    """Whitened prior of the global shape shift: log stretch N(0, 0.5), shared terms N(0, 3)."""
+    return g_shape/jnp.r_[0.5, jnp.full(len(g_shape) - 1, 3.)]
+
+
+def layout(n, datasets, n_ghost=None, halo=None, detector=True, g_shape=None):
     """Parameter names and shapes, in order (detector block, tau, per-dataset lambda and bias)."""
     n_ghost = N_GHOST if n_ghost is None else n_ghost
     halo = HALO if halo is None else halo
+    g_shape = G_SHAPE if g_shape is None else g_shape
     sizes = [('b_log', (3, 2, n)), ('e_g', (n_ghost, n)), ('e_full', (n,)), ('full_z', ()),
              ('z_on', ()), ('alpha', ()), ('beta', ()), ('bloom_logit', (4,))] + (
-                 [('halo', (3,))] if halo else []) if detector else []
+                 [('halo', (3,))] if halo else []) + (
+                 [('g_shape', (1 + g_shape,))] if g_shape else []) if detector else []
     sizes += [('tau', (len(datasets),))]
     sizes += [(f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
     return sizes
@@ -374,20 +386,21 @@ def layout(n, datasets, n_ghost=None, halo=None, detector=True):
 
 def warm_values(old, n, datasets):
     """Parameters of an earlier fit (theta) by name, trying the layouts used so far (base or
-    all datasets, ghost order 3 or N_GHOST, with or without halo); None when none matches."""
+    all datasets, ghost order N_GHOST or 3, with or without halo, without or with the shape shift;
+    the current settings first, as two layouts can have the same size); None when none matches."""
     for ds in (DATASETS_BASE, datasets):
-        for n_ghost in (3, N_GHOST):
-            for halo in (False, True):
-                sizes = layout(n, ds, n_ghost, halo)
-                if sum(int(np.prod(sh)) for _, sh in sizes) != old.size:
-                    continue
-                values, i = {}, 0
-                for name, sh in sizes:
-                    k = int(np.prod(sh))
-                    values[name] = old[i:i + k].reshape(sh)
-                    i += k
-                values['tau'] = dict(zip(ds, values['tau']))
-                return values, halo
+        for n_ghost, halo, g_shape in itertools.product((N_GHOST, 3), (True, False),
+                                                         sorted({0, G_SHAPE})):
+            sizes = layout(n, ds, n_ghost, halo, g_shape=g_shape)
+            if sum(int(np.prod(sh)) for _, sh in sizes) != old.size:
+                continue
+            values, i = {}, 0
+            for name, sh in sizes:
+                k = int(np.prod(sh))
+                values[name] = old[i:i + k].reshape(sh)
+                i += k
+            values['tau'] = dict(zip(ds, values['tau']))
+            return values, halo
     return None, None
 
 
@@ -447,7 +460,14 @@ class Problem:
     def physical(self, v):
         b = jnp.zeros((3, 2) + self.shape).reshape(3, 2, -1).at[..., self.idx].set(
             B0*jnp.exp(v['b_log'])).reshape((3, 2) + self.shape)
-        g = jnp.stack([self.put(self.ghost0[k], self.ghost0[k].ravel()[self.idx]
+        if G_SHAPE:
+            s = jnp.exp(v['g_shape'][0])
+            common = [GHOST_SCALE*v['g_shape'][1 + k] if k < G_SHAPE else 0.
+                      for k in range(N_GHOST)]
+            base = [self.ghost0[k]*s**(k + 1) for k in range(N_GHOST)]
+        else:
+            common, base = [0.]*N_GHOST, list(self.ghost0)
+        g = jnp.stack([self.put(base[k], base[k].ravel()[self.idx] + common[k]
                                 + GHOST_SCALE*v['e_g'][k]) for k in range(N_GHOST)])
         full = F_REF + 1000.*v['full_z'] + self.put(self.full0 - F_REF, 600.*v['e_full'])
         logits = jnp.concatenate([v['bloom_logit'], jnp.zeros(1)]) + jnp.log(BLOOM0)
@@ -486,6 +506,8 @@ class Problem:
                       jnp.stack([v['z_on'], v['alpha'], v['beta']])/2]
             if HALO:
                 prior += [v['halo']/jnp.array([3., 1., 1.])]
+            if G_SHAPE:
+                prior += [g_shape_prior(v['g_shape'])]
             # barriers against numerical blow-up only (well beyond any fitted value so far)
             prior += [BARRIER*jax.nn.relu(jnp.abs(v['b_log'].ravel()) - 12.),
                       BARRIER*jax.nn.relu(jnp.abs(v['e_g'].ravel()) - 50.),
@@ -585,6 +607,8 @@ def main():
              'z_on': np.log((q_on0 - Q_LO)/(F_REF - q_on0)), 'alpha': 0., 'beta': 0.,
              'bloom_logit': jnp.zeros(4), 'halo': jnp.array([-3., 0., 0.]),
              'tau': jnp.zeros(len(DATASETS))}
+    if G_SHAPE:
+        start['g_shape'] = jnp.zeros(1 + G_SHAPE)
     start.update({f'e_{k}_{t}': jnp.zeros(n) for k in ('lam', 'bias') for t in DATASETS})
     theta = prob.pack(start)
     if len(sys.argv) > 8 and sys.argv[8] != '-':

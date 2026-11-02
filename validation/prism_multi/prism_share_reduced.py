@@ -3,8 +3,9 @@ kind, for exploring the parameter space (multi-start fits now; nested sampling n
 
 Global (sampled / multi-started): sharing laws shared by every pixel, b_o = B0 exp(b_glob[o])
 (3 orientations x u, u^2); refusal length L = L0_EXP exp(alpha); full well F = F_REF + 1000
-full_z; spill split (4 logits) and halo (eta, L_row, L_col). Fixed: non-linearity at the CRDS
-uniform-light limit (PRISM_GHOST_BASE=crds), per-pixel full-well offsets from the measured plateaus.
+full_z; spill split (4 logits) and halo (eta, L_row, L_col); with PRISM_GSHAPE, the global shape
+shift of the CRDS non-linearity (stretch and shared terms). Fixed: per-pixel non-linearity at the
+CRDS uniform-light limit (PRISM_GHOST_BASE=crds), per-pixel full-well offsets from the plateaus.
 Nuisance (fitted with the globals here): per pixel and dataset light and bias, tau per dataset.
 Settings from the PRISM_* environment (exp refusal and halo required).
 
@@ -32,8 +33,9 @@ import prism_share_model as M                                        # noqa: E40
 
 SUBSET = ('wd0145', 'kepler167', 'trappist1a', 'teegarden', 'wasp103', 'toi4010', 'wasp39',
           'hats72')
-GLOBALS = [('b_glob', (3, 2)), ('full_z', ()), ('alpha', ()), ('bloom_logit', (4,)),
-           ('halo', (3,))]
+SAVED_GLOBALS = [('b_glob', (3, 2)), ('full_z', ()), ('alpha', ()), ('bloom_logit', (4,)),
+                 ('halo', (3,))]                         # as in the multistart solutions
+GLOBALS = SAVED_GLOBALS + ([('g_shape', (1 + M.G_SHAPE,))] if M.G_SHAPE else [])
 
 
 class ReducedProblem(M.Problem):
@@ -72,6 +74,8 @@ class ReducedProblem(M.Problem):
         prior += [v['b_glob'].ravel()/3, jnp.atleast_1d(v['full_z'])/3,
                   jnp.atleast_1d(v['alpha'])/2, v['bloom_logit']/2,
                   v['halo']/jnp.array([3., 1., 1.])]
+        if M.G_SHAPE:
+            prior += [M.g_shape_prior(v['g_shape'])]
         return jnp.concatenate(prior)
 
 
@@ -85,7 +89,8 @@ def random_globals(rng):
 def globals_summary(prob, theta):
     v = prob.unpack(theta)
     b, g, full, knee, bloom = prob.physical(v)
-    return dict(b_glob=np.asarray(v['b_glob']).round(3).tolist(), L=float(knee[0]),
+    shape = ({'g_shape': np.asarray(v['g_shape']).round(4).tolist()} if M.G_SHAPE else {})
+    return dict(**shape, b_glob=np.asarray(v['b_glob']).round(3).tolist(), L=float(knee[0]),
                 full=float(M.F_REF + 1000*v['full_z']),
                 split=np.asarray(bloom[:5]).round(3).tolist(),
                 halo=np.asarray(bloom[5:]).round(3).tolist())
@@ -97,12 +102,14 @@ def fit_all(prefix, start_npz, iterations, cols):
     P = M.prepare('runs/prism_multi', cols)
     prob = ReducedProblem(P, M.DATASETS)
     d = np.load(start_npz)
-    sizes = GLOBALS + [('tau', (len(SUBSET),))]
+    sizes = SAVED_GLOBALS + [('tau', (len(SUBSET),))]
     old, i = {}, 0
     for name, sz in sizes:
         old[name] = d['theta'][i:i + int(np.prod(sz))].reshape(sz)
         i += int(np.prod(sz))
-    start = {name: old[name] for name, _ in GLOBALS}
+    start = {name: old[name] for name, _ in SAVED_GLOBALS}
+    if M.G_SHAPE:
+        start['g_shape'] = np.zeros(1 + M.G_SHAPE)       # from the CRDS shape
     start['tau'] = np.array([old['tau'][SUBSET.index(t)] if t in SUBSET else 0.
                              for t in M.DATASETS])
     start.update({f'e_{q}_{t}': np.zeros(prob.n) for q in ('lam', 'bias') for t in M.DATASETS})
@@ -137,6 +144,8 @@ def main():
         t0 = time.time()
         rng = np.random.default_rng(seed + k)
         start = {'tau': np.zeros(len(SUBSET)), **random_globals(rng)}
+        if M.G_SHAPE:
+            start['g_shape'] = np.zeros(1 + M.G_SHAPE)
         start.update({f'e_{q}_{t}': np.zeros(prob.n) for q in ('lam', 'bias') for t in SUBSET})
         theta0 = prob.pack({key: jnp.asarray(x) for key, x in start.items()})
         theta = M.levenberg_marquardt(prob, theta0, iterations, t0, f'start {seed + k}')
