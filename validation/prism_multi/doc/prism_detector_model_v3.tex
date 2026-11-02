@@ -33,10 +33,13 @@ Think of a pixel as a bucket that photo-electrons fall into. Four things can hap
 electron that arrives:
 \begin{enumerate}
 \item \textbf{It is kept and recorded.} This is the linear part of the ramp.
-\item \textbf{It is lost} (never recorded). The fraction grows with how much charge the bucket
-  already holds. Measured on flats (uniform light), this is the classic non-linearity: about 10\%
-  of the arriving charge at 15\,kDN, 25\% at 40\,kDN, 40\% at 55\,kDN
-  (Fig.~\ref{fig:ingredients}, left).
+\item \textbf{It raises the recorded count by less than one electron's worth} (response
+  non-linearity). As the bucket fills, each new electron moves the recorded signal less: by
+  about 10\% less at 15\,kDN, 25\% at 40\,kDN, 40\% at 55\,kDN
+  (Fig.~\ref{fig:ingredients}, left). Physically this is mostly the classic H2RG effect (the
+  junction de-biases and its capacitance grows, so the same electron gives a smaller voltage
+  step); electrons that are truly lost would look the same in a mean ramp. The model writes it as
+  a fraction $f_g$ of the arriving charge that is not recorded (Sec.~\ref{sec:response}).
 \item \textbf{It is handed to a neighbour} (sharing): stored charge pushes arriving electrons
   sideways. Under uniform light every pixel gives as much as it receives, so flats cannot see
   it. Under a spectrum, the bright core gives more than it gets back, so its ramp bends more
@@ -70,7 +73,7 @@ electron that arrives:
     accepted charge\\ to the 2+2+4 neighbours (grows with $Q$)};
   \draw[green!40!black] (5.25,-1.4) -- (3.4,-1.5);
   \draw[-{Stealth},gray,dashed,thick] (2.8,-1.8) -- (4.3,-0.35);
-  \node[gray!50!black,anchor=west] at (5.3,-0.3) {\textbf{lost} $f_g(Q)$ (CRDS uniform-light limit)};
+  \node[gray!50!black,anchor=west] at (5.3,-0.3) {\textbf{not recorded} $f_g(Q)$ (CRDS uniform-light limit)};
   % spill from full row
   \draw[-{Stealth},very thick,red!70!black] (2.5,-3.1) -- (2.5,-2.55);
   \draw[-{Stealth},very thick,red!70!black] (2.5,-3.9) -- (2.5,-4.45);
@@ -87,7 +90,8 @@ electron that arrives:
   \node at (2.5,-7.4) {column (wavelength) $\rightarrow$};
   \node[rotate=90] at (-2.2,-3.5) {row (spatial)};
 \end{tikzpicture}
-\caption{Where arriving charge goes. Below full well: kept, lost (grey) or shared (green).
+\caption{Where arriving charge goes. Below full well: recorded, not recorded (grey: the response
+non-linearity) or shared (green).
 At full well: refused and spilled (red), mostly to the rows above and below, with part of the
 otherwise lost charge landing a few rows away (purple). Every pixel treats arriving charge alike,
 whatever its origin (photons, sharing, spill, halo).}
@@ -98,7 +102,8 @@ whatever its origin (photons, sharing, spill, halo).}
 \centering
 \includegraphics[width=\textwidth]{fig_v3_ingredients.pdf}
 \caption{The three charge-dependent ingredients, for the pixels of the reduced problem (columns
-105--107). Left: lost fraction, fixed at each pixel's CRDS uniform-light limit. Middle: sharing
+105--107). Left: response non-linearity $f_g$ (the fraction of a new electron not recorded),
+fixed at each pixel's CRDS uniform-light limit. Middle: sharing
 at the multi-start solution (only across rows, growing as $Q^2$). Right: refusal, a sharp
 exponential edge just below full well.}
 \label{fig:ingredients}
@@ -132,7 +137,7 @@ measure each pixel's own response. Figure~\ref{fig:crds} compares the brightest 
 CRDS prediction for the same pixel: agreement to $\pm0.5\%$ up to $\sim$25\,kDN, then the core
 falls below, by 1\% at 37\,kDN and 2--3\% at 45--60\,kDN, alike in all datasets. That deficit
 is the net charge migrating out of the core, and its onset is where Goudfrooij et al.\ place
-charge migration in NIRISS. Hence: the lost fraction is anchored at CRDS, and the deficit must
+charge migration in NIRISS. Hence: the response non-linearity is anchored at CRDS, and the deficit must
 come from sharing, refusal and spill.
 
 \begin{figure}[ht]
@@ -188,7 +193,7 @@ $\sim$1\% at $F-4.6L$, 10\% at $F-2.3L$, 1 at $F$. One length $L$ for all pixels
 wells $F_p=F+600\,e_{F,p}$. (The October knee had an onset $Q_{\rm on}$ that the data could not
 determine; fits converged to this exponential edge whatever $Q_{\rm on}$.)
 
-\paragraph{Sharing and loss.}
+\paragraph{Sharing and response non-linearity.}
 \[
 f_{o,p}(Q)=1-\exp\!\bigl[-\max(b_{o1,p}u+b_{o2,p}u^2,0)\bigr],\qquad
 f_{g,p}(Q)=\operatorname{clip}\Bigl(\sum_{k=1}^{6}g_{k,p}\,u^k,\,0,\,1\Bigr),
@@ -201,6 +206,27 @@ $T_p=f_{h,p}+f_{v,p}+f_{d,p}+f_{g,p}$; where $T_p>1$ all fractions are divided b
 sharing fractions vanish at $Q=0$ (a constant sharing kernel only redistributes the unknown
 rates). Dividing by $c_1$ removes the CRDS normalisation (its linear coefficient is 0.96), which
 the free rates absorb anyway.
+
+\paragraph{Why CRDS measures $f_g$.}\label{sec:response}
+$f_g$ is not a claim that electrons vanish: it is how much one more arriving electron raises the
+recorded count, as a function of the count already recorded. Two physical stories give the same
+mean ramp of one pixel: electrons truly lost, or all electrons stored with a falling voltage per
+electron (capacitance growing as the junction de-biases, the usual H2RG non-linearity). The CRDS
+linearity is, for each pixel, the map from recorded counts $x$ to linear counts, $\lambda t =
+\mathrm{crds}(x)$. Differentiating in time, $\lambda=\mathrm{crds}'(x)\,\dd x/\dd t$, so
+\[
+\frac{\dd x}{\dd t}=\frac{\lambda}{\mathrm{crds}'(x)}
+\quad\Longrightarrow\quad 1-f_g(x)=\frac{c_1}{\mathrm{crds}'(x)} ,
+\]
+with $c_1=\mathrm{crds}'(0)$ setting only the scale. CRDS was measured on flats: every pixel
+and its neighbours hold the same charge, so what a pixel hands to its neighbours it gets back,
+and below full well there is no refusal or spill. The only thing left in a flat ramp is this
+per-pixel term, so CRDS measures exactly that piece of the model. The two physical stories differ
+in the noise (truly lost charge keeps variance/mean at $1/g$; a capacitance non-linearity lowers it
+by the slope of the curve). The measured variance/mean falls from 0.71 at low charge to
+0.60--0.66 at 20--30\,kDN, which points to the capacitance picture. Note that refusal and
+sharing are written as functions of recorded counts; recorded counts map one-to-one onto stored
+electrons, so the fitted curves (e.g.\ $L$) are in recorded DN.
 
 \paragraph{Halo.} $K_{pq}\propto\exp\bigl[-\sqrt{(\Delta y/L_{\rm row})^2+(\Delta x/L_{\rm
 col})^2}\bigr]$, normalised over the infinite plane without the source pixel (charge landing
@@ -295,7 +321,7 @@ steep barriers stop numerical runaways far outside any fitted value.
 
 \paragraph{Stage 1: find the global solution on a reduced problem.} Same physics, but 3 columns
 (105--107), one dataset of each kind (WD\,0145, Kepler-167, TRAPPIST-1, Teegarden, WASP-103,
-TOI-4010, WASP-39, HATS-72), sharing laws shared by all pixels, the lost fraction fixed at CRDS
+TOI-4010, WASP-39, HATS-72), sharing laws shared by all pixels, the response non-linearity fixed at CRDS
 and full wells fixed at the measured plateaus: 15 global parameters plus the nuisance. One
 likelihood costs $\sim$0.3\,s, an iteration $\sim$3\,s. 24 starts drawn at random over the
 plausible range of every global (Fig.~\ref{fig:multistart}): \textbf{22 converge to the same
