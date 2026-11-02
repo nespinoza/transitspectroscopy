@@ -10,7 +10,11 @@ Settings from the PRISM_* environment (exp refusal and halo required).
 
   python prism_share_reduced.py multistart <out prefix> <n starts> <iterations> [seed (0)]
       [first col (105)] [last col + 1 (108)]
-Run from validation/. Saves <prefix>_s<seed+k>.npz (theta, start, chi2 per dataset, globals).
+  python prism_share_reduced.py fit <out prefix> <start npz> <iterations> [first col (105)]
+      [last col + 1 (108)]
+Run from validation/. multistart saves <prefix>_s<seed+k>.npz (theta, start, chi2 per dataset,
+globals); fit (every dataset, globals and tau by name from a multistart solution) saves
+<prefix>.npz.
 """
 import sys, os, json, time
 from pathlib import Path
@@ -87,9 +91,42 @@ def globals_summary(prob, theta):
                 halo=np.asarray(bloom[5:]).round(3).tolist())
 
 
+def fit_all(prefix, start_npz, iterations, cols):
+    """Every dataset, from the globals (and tau by name) of a SUBSET solution."""
+    t0 = time.time()
+    P = M.prepare('runs/prism_multi', cols)
+    prob = ReducedProblem(P, M.DATASETS)
+    d = np.load(start_npz)
+    sizes = GLOBALS + [('tau', (len(SUBSET),))]
+    old, i = {}, 0
+    for name, sz in sizes:
+        old[name] = d['theta'][i:i + int(np.prod(sz))].reshape(sz)
+        i += int(np.prod(sz))
+    start = {name: old[name] for name, _ in GLOBALS}
+    start['tau'] = np.array([old['tau'][SUBSET.index(t)] if t in SUBSET else 0.
+                             for t in M.DATASETS])
+    start.update({f'e_{q}_{t}': np.zeros(prob.n) for q in ('lam', 'bias') for t in M.DATASETS})
+    theta = M.levenberg_marquardt(prob, prob.pack({key: jnp.asarray(x)
+                                                   for key, x in start.items()}),
+                                  iterations, t0, 'all datasets',
+                                  checkpoint=f'{prefix}_ckpt.npz')
+    parts = {key: np.asarray(x) for key, x in prob.residuals(theta, split=True).items()}
+    chi2 = {t: float(parts[t] @ parts[t])/parts[t].size for t in M.DATASETS}
+    total = float(sum(parts[key] @ parts[key] for key in parts))
+    summary = globals_summary(prob, theta)
+    print(f'chi2 + prior {total:.4g}; chi2/obs {chi2}; {summary}', flush=True)
+    np.savez(f'{prefix}.npz', theta=np.asarray(theta), total=total, chi2=json.dumps(chi2),
+             summary=json.dumps(summary))
+    print('saved', f'{prefix}.npz', flush=True)
+
+
 def main():
     mode, prefix = sys.argv[1:3]
     M.ROOM0, M.Q_ON_FIX = 1e6, None
+    if mode == 'fit':
+        cols = (int(sys.argv[5]), int(sys.argv[6])) if len(sys.argv) > 6 else (105, 108)
+        fit_all(prefix, sys.argv[3], int(sys.argv[4]), cols)
+        return
     n_starts, iterations = int(sys.argv[3]), int(sys.argv[4])
     seed = int(sys.argv[5]) if len(sys.argv) > 5 else 0
     cols = (int(sys.argv[6]), int(sys.argv[7])) if len(sys.argv) > 7 else (105, 108)
