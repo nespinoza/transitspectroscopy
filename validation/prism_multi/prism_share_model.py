@@ -116,6 +116,11 @@ if os.environ.get('PRISM_DATASETS', 'base') == 'all':
     OOT.update(OOT_NEW)
 DATASETS = tuple(OOT)
 N_GHOST = int(os.environ.get('PRISM_NGHOST', '3'))       # ghost (non-linearity) polynomial order
+BARRIER, MAX_STEP = 1e3, 1.0      # barrier prior slope; largest parameter change per iteration
+# ghost base: 'crds' (uniform-light limit, N_GHOST terms) or '3' (legacy 3-term base); scale of
+# the per-pixel deviation from it (g = base + GHOST_SCALE e_g, e_g ~ N(0, 1))
+GHOST_BASE = os.environ.get('PRISM_GHOST_BASE', '3')
+GHOST_SCALE = float(os.environ.get('PRISM_GHOST_SCALE', '0.2'))
 
 
 def load_state(directory, pattern, ranges):
@@ -200,15 +205,20 @@ def prepare(directory, col_range=None):
     lin = lin[:, 64 + r0:64 + r0 + nr, 1024 + c0:1024 + c0 + nc]
     crds = lambda x: sum(lin[k]*x**k for k in range(1, len(lin)))     # no c0 (crds(0) = 0)
     dcrds = lambda x: sum(k*lin[k]*x**(k - 1) for k in range(1, len(lin)))
-    # ghost from CRDS: 1 - 1/crds'(Q) = g1 u + g2 u^2 + g3 u^3 over 0-45 kDN (least squares)
-    grid = np.linspace(1e3, 4.5e4, 30)[:, None, None]
-    y = 1 - 1/dcrds(np.broadcast_to(grid, (30, nr, nc)))
+    # ghost = the uniform-illumination limit (CRDS linearity: flats, where sharing and spill
+    # cancel): f_g = 1 - c1/crds'(Q) (slope 1 at Q = 0; the rate per pixel absorbs c1), as
+    # g1 u + ... + gK u^K over 0-55 kDN (least squares). The legacy base (PRISM_GHOST_BASE=3):
+    # 1 - 1/crds'(Q) with three terms over 0-45 kDN, then zeros.
+    legacy = GHOST_BASE == '3'
+    grid = np.linspace(1e3, 4.5e4 if legacy else 5.5e4, 40)[:, None, None]
+    y = 1 - (1 if legacy else lin[1])/dcrds(np.broadcast_to(grid, (40, nr, nc)))
     u = np.broadcast_to(grid/U, y.shape)
-    A = np.stack([u, u**2, u**3], -1)                                  # (30, r, c, 3)
-    ghost = np.zeros((nr, nc, N_GHOST))             # base: 3-term fit; higher orders start at 0
+    k_fit = 3 if legacy else N_GHOST
+    A = np.stack([u**(k + 1) for k in range(k_fit)], -1)               # (40, r, c, k_fit)
+    ghost = np.zeros((nr, nc, N_GHOST))
     for i in range(nr):
         for j in range(nc):
-            ghost[i, j, :3] = np.linalg.lstsq(A[:, i, j], y[:, i, j], rcond=None)[0]
+            ghost[i, j, :k_fit] = np.linalg.lstsq(A[:, i, j], y[:, i, j], rcond=None)[0]
     lam = {}
     for t in DATASETS:
         x = states[t]['x']
@@ -431,7 +441,7 @@ class Problem:
         b = jnp.zeros((3, 2) + self.shape).reshape(3, 2, -1).at[..., self.idx].set(
             B0*jnp.exp(v['b_log'])).reshape((3, 2) + self.shape)
         g = jnp.stack([self.put(self.ghost0[k], self.ghost0[k].ravel()[self.idx]
-                                + 0.2*v['e_g'][k]) for k in range(N_GHOST)])
+                                + GHOST_SCALE*v['e_g'][k]) for k in range(N_GHOST)])
         full = F_REF + 1000.*v['full_z'] + self.put(self.full0 - F_REF, 600.*v['e_full'])
         logits = jnp.concatenate([v['bloom_logit'], jnp.zeros(1)]) + jnp.log(BLOOM0)
         bloom = jax.nn.softmax(jnp.where(jnp.asarray(SPLIT_ON), logits, -1e30))
@@ -469,6 +479,10 @@ class Problem:
                       jnp.stack([v['z_on'], v['alpha'], v['beta']])/2]
             if HALO:
                 prior += [v['halo']/jnp.array([3., 1., 1.])]
+            # barriers against numerical blow-up only (well beyond any fitted value so far)
+            prior += [BARRIER*jax.nn.relu(jnp.abs(v['b_log'].ravel()) - 12.),
+                      BARRIER*jax.nn.relu(jnp.abs(v['e_g'].ravel()) - 50.),
+                      BARRIER*jax.nn.relu(jnp.abs(v['e_full']) - 20.)]
         return jnp.concatenate(prior)
 
     def residuals(self, theta, split=False):
@@ -515,6 +529,7 @@ def levenberg_marquardt(problem, theta, iterations, t0, label, checkpoint=None):
         D = np.maximum(np.diag(A), 1e-12)
         for _ in range(20):
             step = -np.linalg.solve(A + mu*np.diag(D), grad)
+            step *= min(1., MAX_STEP/np.abs(step).max())          # trust region (prior units)
             r_new = res(theta + step)
             new = float(r_new @ r_new)
             if np.isfinite(new) and new < cost:
@@ -578,7 +593,8 @@ def main():
                 if name == 'tau':
                     v0['tau'] = np.array([x.get(t, 0.) for t in DATASETS])
                 elif name == 'e_g':
-                    v0['e_g'][:len(x)] = x[:N_GHOST]
+                    if GHOST_BASE == '3':
+                        v0['e_g'][:len(x)] = x[:N_GHOST]   # else: start at the CRDS limit
                 elif name in v0:
                     v0[name] = x
             if HALO and not had_halo:
