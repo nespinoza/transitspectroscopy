@@ -15,7 +15,8 @@ Settings from the PRISM_* environment (exp refusal and halo required).
       [last col + 1 (108)]
 Run from validation/. multistart saves <prefix>_s<seed+k>.npz (theta, start, chi2 per dataset,
 globals); fit (every dataset, globals and tau by name from a multistart solution) saves
-<prefix>.npz (the start npz can also be an earlier fit solution, to resume it).
+<prefix>.npz (the start npz can also be an earlier fit solution, to resume it, or with
+REDUCED_PIXEL=1 a fit without the per-pixel terms, which start at zero).
 """
 import sys, os, json, time
 from pathlib import Path
@@ -36,6 +37,9 @@ SUBSET = ('wd0145', 'kepler167', 'trappist1a', 'teegarden', 'wasp103', 'toi4010'
 SAVED_GLOBALS = [('b_glob', (3, 2)), ('full_z', ()), ('alpha', ()), ('bloom_logit', (4,)),
                  ('halo', (3,))]                         # as in the multistart solutions
 GLOBALS = SAVED_GLOBALS + ([('g_shape', (1 + M.G_SHAPE,))] if M.G_SHAPE else [])
+# REDUCED_PIXEL=1: per-pixel freedom where the data can pin it, sharing kept global: each pixel's
+# non-linearity (e_g, around CRDS and the global shape) and full well (e_dfull, around its plateau)
+PIXEL = os.environ.get('REDUCED_PIXEL', '0') == '1'
 
 
 class ReducedProblem(M.Problem):
@@ -44,7 +48,8 @@ class ReducedProblem(M.Problem):
     def __init__(self, P, datasets):
         super().__init__(P, datasets)
         n = self.n
-        self.sizes = GLOBALS + [('tau', (len(datasets),))] + [
+        pixel = [('e_g', (M.N_GHOST, n)), ('e_dfull', (n,))] if PIXEL else []
+        self.sizes = GLOBALS + pixel + [('tau', (len(datasets),))] + [
             (f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
         self.n_par = int(sum(np.prod(s) for _, s in self.sizes))
         self.offsets = dict(zip([name for name, _ in self.sizes],
@@ -63,8 +68,9 @@ class ReducedProblem(M.Problem):
             i += k
         n = self.n
         out['b_log'] = jnp.broadcast_to(out['b_glob'][:, :, None], (3, 2, n))
-        out['e_g'] = jnp.zeros((M.N_GHOST, n))
-        out['e_full'] = self.full_offset/600.
+        if not PIXEL:
+            out['e_g'] = jnp.zeros((M.N_GHOST, n))
+        out['e_full'] = self.full_offset/600. + (out['e_dfull'] if PIXEL else 0.)
         out['z_on'] = out['beta'] = jnp.zeros(())
         return out
 
@@ -76,6 +82,9 @@ class ReducedProblem(M.Problem):
                   v['halo']/jnp.array([3., 1., 1.])]
         if M.G_SHAPE:
             prior += [M.g_shape_prior(v['g_shape'])]
+        if PIXEL:                 # e_g ~ N(0, 1) (GHOST_SCALE per term); full well N(0, 300 DN)
+            prior += [v['e_g'].ravel(), v['e_dfull']/0.5,
+                      M.BARRIER*jax.nn.relu(jnp.abs(v['e_g'].ravel()) - 50.)]
         return jnp.concatenate(prior)
 
 
@@ -102,6 +111,17 @@ def fit_all(prefix, start_npz, iterations, cols):
     P = M.prepare('runs/prism_multi', cols)
     prob = ReducedProblem(P, M.DATASETS)
     d = np.load(start_npz)
+    n_pixel = (M.N_GHOST + 1)*prob.n if PIXEL else 0
+    if PIXEL and d['theta'].size == prob.n_par - n_pixel:    # an all-dataset fit without them
+        old, i = {}, 0
+        for name, sz in [x for x in prob.sizes if x[0] not in ('e_g', 'e_dfull')]:
+            old[name] = d['theta'][i:i + int(np.prod(sz))].reshape(sz)
+            i += int(np.prod(sz))
+        old.update(e_g=np.zeros((M.N_GHOST, prob.n)), e_dfull=np.zeros(prob.n))
+        theta = M.levenberg_marquardt(prob, prob.pack({k: jnp.asarray(x) for k, x in old.items()}),
+                                      iterations, t0, 'all datasets',
+                                      checkpoint=f'{prefix}_ckpt.npz')
+        return finish(prob, theta, prefix)
     if d['theta'].size == prob.n_par:                    # resume an earlier fit_all
         theta = M.levenberg_marquardt(prob, jnp.asarray(d['theta']), iterations, t0,
                                       'all datasets', checkpoint=f'{prefix}_ckpt.npz')
