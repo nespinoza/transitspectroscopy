@@ -15,7 +15,7 @@ Settings from the PRISM_* environment (exp refusal and halo required).
       [last col + 1 (108)]
 Run from validation/. multistart saves <prefix>_s<seed+k>.npz (theta, start, chi2 per dataset,
 globals); fit (every dataset, globals and tau by name from a multistart solution) saves
-<prefix>.npz.
+<prefix>.npz (the start npz can also be an earlier fit solution, to resume it).
 """
 import sys, os, json, time
 from pathlib import Path
@@ -102,6 +102,10 @@ def fit_all(prefix, start_npz, iterations, cols):
     P = M.prepare('runs/prism_multi', cols)
     prob = ReducedProblem(P, M.DATASETS)
     d = np.load(start_npz)
+    if d['theta'].size == prob.n_par:                    # resume an earlier fit_all
+        theta = M.levenberg_marquardt(prob, jnp.asarray(d['theta']), iterations, t0,
+                                      'all datasets', checkpoint=f'{prefix}_ckpt.npz')
+        return finish(prob, theta, prefix)
     sizes = SAVED_GLOBALS + [('tau', (len(SUBSET),))]
     old, i = {}, 0
     for name, sz in sizes:
@@ -117,6 +121,11 @@ def fit_all(prefix, start_npz, iterations, cols):
                                                    for key, x in start.items()}),
                                   iterations, t0, 'all datasets',
                                   checkpoint=f'{prefix}_ckpt.npz')
+    finish(prob, theta, prefix)
+
+
+def finish(prob, theta, prefix):
+    """chi2 per dataset and globals of a fit_all solution, saved to <prefix>.npz."""
     parts = {key: np.asarray(x) for key, x in prob.residuals(theta, split=True).items()}
     chi2 = {t: float(parts[t] @ parts[t])/parts[t].size for t in M.DATASETS}
     total = float(sum(parts[key] @ parts[key] for key in parts))
