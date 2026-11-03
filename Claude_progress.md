@@ -1561,3 +1561,43 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
     (full pixels carry no direct information, so their corrected rate is the assumed light).
   - Figures: runs/prism_multi/diag/before_after_fit.png, before_after_pipeline.png
     (prism_share_before_after.py, prism_share_compare.py).
+
+## 2026-11-02/03: more data, CRDS limit, multi-start, identifiability, time dependence
+
+- [x] 11 more SUB512 PRISM TSOs (training 16 datasets incl. TRAPPIST-1 x4), then 5 bright ones
+  (WASP-6, WASP-19 x2, TOI-4010 obs 2-3; PRISM_DATASETS=bright). Count-only response holds to
+  ~1e-3 (prism_count_only_test.py, prism_long_vs_short.py). Hot pixels (14,125), (21,130),
+  (9,257): mask them.
+- [x] CRDS linearity provenance: SUB512 uses jwst_nirspec_linearity_0024, a window-mode ground
+  file (one DCL exposure, 38.5 K, ~2x gain rescaled, c1 0.96, c0 81 DN), not a cutout of the
+  full-frame 0022; 0024 ~ 0022 at 2.06x the counts. Long SUB512 ramps prefer 0024 (bow
+  ~2e-3 vs 5e-3) (prism_crds_linearity_files.py). Use it as a guide only.
+- [x] Reduced problem + multi-start (prism_share_reduced.py): one valley. Stage 2 (full, 80
+  it, from the 7-column solution): chi2 + prior 5.71e6; chi2/obs W39 735, H72 360, TOI4010
+  2231, others 4-325. Non-linearity drifted 3-5% below CRDS per pixel.
+- [x] Fisher degeneracy at stage 2 (prism_share_degeneracy.py): non-linearity vs sharing
+  correlated -0.84 (bright pixels; |r| > 0.9 for half at 40k); sd inflated 25x by the
+  trade-off; with the chi2/obs scaling the drift is within ~3%: not a measurement.
+- [x] Global shape shift (PRISM_GSHAPE, stretch + shared terms): stretch ~0.94, shared terms
+  large; stopped (a stretch is not the answer). Stage 3 (global shape + per-pixel e_g) running.
+- [x] Model-free depths: time stretch (prism_time_stretch.py) and per-column response from all
+  datasets (prism_column_response.py; offsets per dataset, tied for one visit). Unsaturated
+  bins agree with the cut; saturated bins scatter 620-680 ppm about a smooth trend vs the
+  cut's 131 ppm, with or without the bright visits. Trace centroid differs between visits
+  (TOI-4010 13.3-14.1, WASP-19b 16.2, WASP-103 16.7 vs 14.75-14.89 for the rest).
+- [x] Extraction bug: the in-transit fit held the padding ring at the out-of-transit light
+  (~900 ppm bias in a noiseless injection); fixed (ring takes each dataset's own light map).
+  Injection now recovers to 1 ppm; with the out-of-transit misfit added, 413 ppm rms
+  (prism_share_injection.py). Real stage-2 depths (tied): 1235 ppm rms vs SOSS.
+- [x] Offsets vs time (prism_offset_vs_time.py): faint-pixel intercept drifts -1 DN over the
+  WASP-39 visit, linear (in-transit midway): ~15 ppm effect; free in-transit offsets of
+  bright pixels (up to 132 DN) were absorbing misfit.
+- [x] Visit-long slopes (Alam et al. 2026) in our 21 visits (prism_column_trends.py,
+  prism_slopes_vs_wavelength.py, prism_settling.py):
+  - Slope depends on flux: ~-300 ppm/hr at 1e3 DN (brightest pixel, first group) to ~0..+200
+    in saturating bins. Saturated band (0.9-1.5 um) minus 1.85-2.4 um: ~0 for visits that
+    never saturate, +90..+330 ppm/hr for 13 of 17 saturating visits.
+  - Extra dip at 2.8-3.3 um at fixed flux (-500..-900 vs -200 at 2 um), in all visits.
+  - Exponential + line: settling tau 0.2-0.6 h for 10 visits, A ~ +500-950 ppm (white),
+    line -100..-250 ppm/hr. Per bin: A and s fall with flux (A 1400 -> 360 ppm, s -260 -> -21
+    ppm/hr from faint to saturating bins).
