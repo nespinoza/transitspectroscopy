@@ -1616,3 +1616,17 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   quadratic carries it down to 30k where TOI-3714 says it is too much.
 - [ ] Stage 5: stage 4 + a global u^6 sharing term (PRISM_SHARE_POW=6): iteration 0 at
   1.092e7 (-4.5% vs stage 4). Running.
+- [x] Ramp slope vs counts (prism_rate_vs_charge.py): the core row's d ln(increment)/dx follows
+  one curve in all visits (charge only, no rate dependence); data -0.007/kDN below 20k, fits
+  (stages 5, 6) -0.0035..-0.004; neighbours' increments rise (+0.005 row 6, +0.02-0.04 row 8),
+  fits flat. CRDS 0024 predicts -0.006 for all rows, 0022 -0.0035: reading = own
+  non-linearity ~0022 plus linear (brighter-fatter) sharing ~0.0035/kDN to rows +-1.
+- [x] Stage 6 (stage 5 with the linear sharing seeded at b1_v = 0.12): bad start (1.6e9),
+  recovered to 7.98e6 at 36 it; pulled b1_v back to 0.02; g_shape shared terms large
+  (-15, +21), stretch 0.84.
+- [x] Profile of b1_v (prism_share_profile.py, cols 105-108, all else refitted, 65 it):
+  b1 0.021: 1.347e6; 0.074: 1.509e6 (stalled); 0.20: 1.33e7 at 25 it. With 0.074 the
+  non-saturating visits and WASP-39/WASP-103 fit better (Kepler-51 31 vs 46, TOI-3984 70 vs
+  101, Kepler-167 149 vs 254, WASP-39 1070 vs 1186, WASP-103 330 vs 440); the most saturated
+  get worse (HATS-72 842 vs 577, Teegarden 1359 vs 739, TRAPPIST-1a 400 vs 240). Linear
+  sharing is wanted before saturation but the current law gets it wrong once cores fill.
