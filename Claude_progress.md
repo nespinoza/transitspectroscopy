@@ -1601,3 +1601,18 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   - Exponential + line: settling tau 0.2-0.6 h for 10 visits, A ~ +500-950 ppm (white),
     line -100..-250 ppm/hr. Per bin: A and s fall with flux (A 1400 -> 360 ppm, s -260 -> -21
     ppm/hr from faint to saturating bins).
+- [x] Misfit by charge state (prism_share_misfit_classes.py), stage 2: spill hand-off (pixel
+  < 40k beside a full one) chi2/obs ~3600-3900, 37% of chi2 from 3% of observations; quiet
+  pixels at 1-5k DN/group, groups 2+: ~900 (wing migration: faint pixels in bright-star visits
+  have rising increments, +1-3%). CRDS SUB512 dark ruled out (+-1 DN).
+- [x] Stage 4 (global sharing + global shape + per-pixel e_g and full well, from the
+  global-shape fit): stalled at 1.143e7 after 21 it (2x stage 2); every class ~2.5x worse.
+- [x] Charge gained above/below unsaturated cores (prism_share_vertical_gain.py), five
+  non-saturating visits, both fits: data put 7-10% of the core's loss into row +1, fits
+  13-14%; fits under-predict the core's loss by 6-35%; the row -1 / row +1 ratio is right
+  (no asymmetry needed); rows +-2 gain 1-12 DN (model ~0). Fitted global law: horizontal
+  sharing ~0 (unidentifiable: neighbours in a row are equally bright), vertical purely
+  quadratic (2.8% at 30k, 7.7% at 50k): the bright visits want the share near full well, the
+  quadratic carries it down to 30k where TOI-3714 says it is too much.
+- [ ] Stage 5: stage 4 + a global u^6 sharing term (PRISM_SHARE_POW=6): iteration 0 at
+  1.092e7 (-4.5% vs stage 4). Running.
