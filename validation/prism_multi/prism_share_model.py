@@ -234,7 +234,7 @@ def prepare(directory, col_range=None):
         for j in range(nc):
             ghost[i, j, :k_fit] = np.linalg.lstsq(A[:, i, j], y[:, i, j], rcond=None)[0]
     lam = {}
-    for t in DATASETS:
+    for t in DATASETS + ('wasp39_in',):
         x = states[t]['x']
         inc = np.diff(np.concatenate([np.zeros((1, nr, nc)), crds(x)]), axis=0)
         lam[t] = np.where(x[1] < 25e3, inc[1], inc[0])     # first clean linearised increment
@@ -430,7 +430,9 @@ class Problem:
         self.idx = np.nonzero(use.ravel())[0]
         n, shape = len(self.idx), P['shape']
         self.n, self.shape = n, shape
-        self.lam_key = {t: 'wasp39' if t == 'wasp39_in' else t for t in datasets}
+        # light map of the pixels outside the likelihood (padding ring): the dataset's own (for
+        # wasp39_in its own in-transit light, so the ring dims in transit as the sky does)
+        self.lam_key = {t: t for t in datasets}
         self.obs = {}
         for t in datasets:
             x = P['states'][t]['x']

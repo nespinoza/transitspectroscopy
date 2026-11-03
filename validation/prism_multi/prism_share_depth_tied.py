@@ -1,7 +1,7 @@
 """WASP-39 b depths of a detector fit with the in-transit ramps tied to the out-of-transit visit:
 the detector, tau and the per-pixel offsets (e_bias) fixed at their out-of-transit values, only
-the light (e_lam) fitted in transit (same visit, same resets). Compared with the free version
-(tau and e_bias refitted in transit, as in prism_share_model.main) and with SOSS.
+the light (e_lam) fitted in transit (same visit, same resets). The padding ring takes the
+in-transit light map (it dims as the sky does). Compared with SOSS.
   python prism_share_depth_tied.py <ramps dir> <fit npz> <first col> <last col + 1> [ROOM0]
 Settings from the PRISM_* environment, as for the fit. Run from validation/.
 """
@@ -60,11 +60,12 @@ def main():
     i = M.DATASETS.index('wasp39')
     fixed = {'tau': v['tau'][i][None], 'e_bias_wasp39_in': v['e_bias_wasp39']}
     tied = LightOnly(prob_in, fixed)
-    e_lam = M.levenberg_marquardt(tied, v['e_lam_wasp39'] - 2.0, 30, t0, 'in transit, tied')
+    # start: the out-of-transit light, relative to the in-transit light map of the fitted pixels
+    lam_out = prob.lam(v, 'wasp39').ravel()[prob.idx]
+    start = (lam_out/prob_in.lam0['wasp39_in'].ravel()[prob.idx]*0.98 - 1)/0.01
+    e_lam = M.levenberg_marquardt(tied, start, 30, t0, 'in transit, tied')
     theta_tied = tied.full(e_lam)
-    rows = {'tied': theta_tied}
-    if 'theta_in' in d.files:
-        rows['free (fit file)'] = jnp.asarray(d['theta_in'])
+    rows = {'tied': theta_tied}          # (a fit file's theta_in is relative to the old ring map)
     for name, th in rows.items():
         r = np.asarray(prob_in.residuals(th, split=True)['wasp39_in'])
         dep = depths(P, prob, v, prob_in, th)
