@@ -1614,15 +1614,14 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   sharing ~0 (unidentifiable: neighbours in a row are equally bright), vertical purely
   quadratic (2.8% at 30k, 7.7% at 50k): the bright visits want the share near full well, the
   quadratic carries it down to 30k where TOI-3714 says it is too much.
-- [ ] Stage 5: stage 4 + a global u^6 sharing term (PRISM_SHARE_POW=6): iteration 0 at
-  1.092e7 (-4.5% vs stage 4). Running.
+- [x] Stage 5: stage 4 + a global u^6 sharing term (PRISM_SHARE_POW=6): 9.99e6 at 9 it.
 - [x] Ramp slope vs counts (prism_rate_vs_charge.py): the core row's d ln(increment)/dx follows
   one curve in all visits (charge only, no rate dependence); data -0.007/kDN below 20k, fits
   (stages 5, 6) -0.0035..-0.004; neighbours' increments rise (+0.005 row 6, +0.02-0.04 row 8),
   fits flat. CRDS 0024 predicts -0.006 for all rows, 0022 -0.0035: reading = own
   non-linearity ~0022 plus linear (brighter-fatter) sharing ~0.0035/kDN to rows +-1.
 - [x] Stage 6 (stage 5 with the linear sharing seeded at b1_v = 0.12): bad start (1.6e9),
-  recovered to 7.98e6 at 36 it; pulled b1_v back to 0.02; g_shape shared terms large
+  recovered to 7.93e6 at 40 it (runs/prism_multi/reduced/stage6_lin.npz); pulled b1_v back to 0.02; g_shape shared terms large
   (-15, +21), stretch 0.84.
 - [x] Profile of b1_v (prism_share_profile.py, cols 105-108, all else refitted, 65 it):
   b1 0.021: 1.347e6; 0.074: 1.509e6 (stalled); 0.20: 1.33e7 at 25 it. With 0.074 the
@@ -1630,3 +1629,26 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   101, Kepler-167 149 vs 254, WASP-39 1070 vs 1186, WASP-103 330 vs 440); the most saturated
   get worse (HATS-72 842 vs 577, Teegarden 1359 vs 739, TRAPPIST-1a 400 vs 240). Linear
   sharing is wanted before saturation but the current law gets it wrong once cores fill.
+- [x] Progress report PDF (validation/prism_multi/doc/report/prism_progress_report.pdf):
+  start, current model and fits, misfit, proposed difference-driven sharing; data-only
+  observed vs linear counts for all 17 visits (prism_count_vs_linear.py all).
+- [x] Bug: CRDS 0022 (full frame) row of SUB512 row 0 is 958, not 959 (offset scan:
+  correlation of pixel deviations with 0024 0.415 at 958, ~0.01 elsewhere). Fixed in
+  prism_crds_chebyshev.py, prism_report_figures.py; the model uses 0024 only (correct).
+- [x] Which non-linearity terms differ between pixels (prism_crds_chebyshev.py, 5105 pixels;
+  prism_pixel_slope_repeat.py, our ramps):
+  - CRDS curves are quartics: 3 independent per-pixel shapes; PC1 86%.
+  - A pixel's deviation repeats between 0024 and 0022 only at high charge: r 0.03-0.10 below
+    20 kDN, 0.28-0.44 at 30-55k. The shared part is 88% one shape (hook: ~0 below 10k, ~0.01
+    in f_g at 55k).
+  - Our core-row ramp slopes (Kepler-167, TOI-3984, TOI-3714): low charge (3-20k) halves
+    r 0.2-0.37, between visits 0.3-0.47, with CRDS 0.02-0.2; high (20-40k) halves 0.80-0.94,
+    visits 0.68-0.79, CRDS 0.36-0.54 (0022 best); pixel sd ~0.0004/kDN.
+  - So: low-charge non-linearity one global curve; per-pixel freedom only in the hook.
+- [ ] Hook model (prism_share_hook.py): stage 2 (per-pixel sharing) with f_g = mean CRDS 0024
+  curve + 6 global Chebyshev terms + per-pixel hook amplitude (first shared CRDS mode, 0.01
+  per unit, prior N(0, 1.5), mean 0; 6754 parameters vs 7548). Stage-2 per-pixel f_g spread
+  is 0.10 rms (the degeneracy); projected start 5.64e7. Running 40 it from
+  share_stage2_fit.npz (runs/prism_multi/reduced/hook1.log). Check afterwards:
+  prism_share_hook_check.py (fitted amplitudes vs CRDS 0024/0022 projections; in this window
+  the two CRDS files agree at only r 0.15 over 75 pixels above 30k).
