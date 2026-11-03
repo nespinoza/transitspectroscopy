@@ -15,8 +15,8 @@ Settings from the PRISM_* environment (exp refusal and halo required).
       [last col + 1 (108)]
 Run from validation/. multistart saves <prefix>_s<seed+k>.npz (theta, start, chi2 per dataset,
 globals); fit (every dataset, globals and tau by name from a multistart solution) saves
-<prefix>.npz (the start npz can also be an earlier fit solution, to resume it, or with
-REDUCED_PIXEL=1 a fit without the per-pixel terms, which start at zero).
+<prefix>.npz (the start npz can also be an earlier fit solution, to resume it, or a fit without
+the per-pixel terms (REDUCED_PIXEL=1) or b_high (PRISM_SHARE_POW), which start at zero).
 """
 import sys, os, json, time
 from pathlib import Path
@@ -36,7 +36,8 @@ SUBSET = ('wd0145', 'kepler167', 'trappist1a', 'teegarden', 'wasp103', 'toi4010'
           'hats72')
 SAVED_GLOBALS = [('b_glob', (3, 2)), ('full_z', ()), ('alpha', ()), ('bloom_logit', (4,)),
                  ('halo', (3,))]                         # as in the multistart solutions
-GLOBALS = SAVED_GLOBALS + ([('g_shape', (1 + M.G_SHAPE,))] if M.G_SHAPE else [])
+GLOBALS = SAVED_GLOBALS + ([('g_shape', (1 + M.G_SHAPE,))] if M.G_SHAPE else []) + (
+    [('b_high', (3,))] if M.SHARE_POW else [])     # u^SHARE_POW sharing term, b = B0 exp(b_high)
 # REDUCED_PIXEL=1: per-pixel freedom where the data can pin it, sharing kept global: each pixel's
 # non-linearity (e_g, around CRDS and the global shape) and full well (e_dfull, around its plateau)
 PIXEL = os.environ.get('REDUCED_PIXEL', '0') == '1'
@@ -74,6 +75,14 @@ class ReducedProblem(M.Problem):
         out['z_on'] = out['beta'] = jnp.zeros(())
         return out
 
+    def physical(self, v):
+        b, g, full, knee, bloom = super().physical(v)
+        if M.SHARE_POW:
+            high = jnp.stack([self.put(jnp.zeros(self.shape), M.B0*jnp.exp(v['b_high'][o])
+                                       *jnp.ones(self.n)) for o in range(3)])
+            b = jnp.concatenate([b, high[:, None]], axis=1)
+        return b, g, full, knee, bloom
+
     def prior(self, v):
         prior = [v['tau']/0.1] + [v[f'e_lam_{t}']/30 for t in self.datasets] + [
             v[f'e_bias_{t}'] for t in self.datasets]
@@ -82,6 +91,8 @@ class ReducedProblem(M.Problem):
                   v['halo']/jnp.array([3., 1., 1.])]
         if M.G_SHAPE:
             prior += [M.g_shape_prior(v['g_shape'])]
+        if M.SHARE_POW:
+            prior += [v['b_high']/3]
         if PIXEL:                 # e_g ~ N(0, 1) (GHOST_SCALE per term); full well N(0, 300 DN)
             prior += [v['e_g'].ravel(), v['e_dfull']/0.5,
                       M.BARRIER*jax.nn.relu(jnp.abs(v['e_g'].ravel()) - 50.)]
@@ -99,6 +110,8 @@ def globals_summary(prob, theta):
     v = prob.unpack(theta)
     b, g, full, knee, bloom = prob.physical(v)
     shape = ({'g_shape': np.asarray(v['g_shape']).round(4).tolist()} if M.G_SHAPE else {})
+    if M.SHARE_POW:
+        shape['b_high'] = np.asarray(v['b_high']).round(3).tolist()
     return dict(**shape, b_glob=np.asarray(v['b_glob']).round(3).tolist(), L=float(knee[0]),
                 full=float(M.F_REF + 1000*v['full_z']),
                 split=np.asarray(bloom[:5]).round(3).tolist(),
@@ -111,13 +124,19 @@ def fit_all(prefix, start_npz, iterations, cols):
     P = M.prepare('runs/prism_multi', cols)
     prob = ReducedProblem(P, M.DATASETS)
     d = np.load(start_npz)
-    n_pixel = (M.N_GHOST + 1)*prob.n if PIXEL else 0
-    if PIXEL and d['theta'].size == prob.n_par - n_pixel:    # an all-dataset fit without them
+    added = {'e_g': np.zeros((M.N_GHOST, prob.n)), 'e_dfull': np.zeros(prob.n),
+             'b_high': np.zeros(3)}                  # terms an earlier fit may lack (start values)
+    layouts = [[x for x in prob.sizes if x[0] not in skip]
+               for skip in (('b_high',), ('e_g', 'e_dfull'), ('b_high', 'e_g', 'e_dfull'))]
+    layouts = [lay for lay in layouts if len(lay) < len(prob.sizes)
+               and sum(int(np.prod(sz)) for _, sz in lay) == d['theta'].size]
+    if layouts:                                  # an all-dataset fit without some of the terms
         old, i = {}, 0
-        for name, sz in [x for x in prob.sizes if x[0] not in ('e_g', 'e_dfull')]:
+        for name, sz in layouts[0]:
             old[name] = d['theta'][i:i + int(np.prod(sz))].reshape(sz)
             i += int(np.prod(sz))
-        old.update(e_g=np.zeros((M.N_GHOST, prob.n)), e_dfull=np.zeros(prob.n))
+        old.update({k: x for k, x in added.items()
+                    if k in dict(prob.sizes) and k not in old})
         theta = M.levenberg_marquardt(prob, prob.pack({k: jnp.asarray(x) for k, x in old.items()}),
                                       iterations, t0, 'all datasets',
                                       checkpoint=f'{prefix}_ckpt.npz')

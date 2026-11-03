@@ -135,6 +135,9 @@ GHOST_SCALE = float(os.environ.get('PRISM_GHOST_SCALE', '0.2'))
 # g_k = base_k s^k (base at s Q; s = exp(g_shape[0])) + GHOST_SCALE (g_shape[k] + e_g[k]); the
 # per-pixel e_g perturb each pixel's coefficients around the shifted shape
 G_SHAPE = int(os.environ.get('PRISM_GSHAPE', '0'))
+# steeper sharing: PRISM_SHARE_POW = P > 0 adds b_o3 u^P to each sharing law (b gets a third
+# term; prism_share_reduced.py fits it as global b_high); 0: off
+SHARE_POW = int(os.environ.get('PRISM_SHARE_POW', '0'))
 
 
 def load_state(directory, pattern, ranges):
@@ -294,7 +297,8 @@ def halo_kernel(shape, l_row, l_col):
 
 def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
     """Recorded counts (without bias) at the end of each group (groups, rows, columns).
-    b (3, 2, rows, columns): sharing coefficients per orientation; g (3, rows, columns);
+    b (3, 2 or 3, rows, columns): sharing coefficients per orientation (u, u^2[, u^SHARE_POW]);
+    g (3, rows, columns);
     knee (Q_on, a, b); bloom (5,): w_(row-1), w_(row+1), w_h, w_d, w_lost.
     What arrives at p, A_p = lambda_p + I_p, leaves it towards neighbour p + off as
     c_off,p A_p, c_off,p = s_p spill_off,p + (1 - s_p) phi_off,p; the incoming I solves
@@ -353,7 +357,9 @@ def simulate(lam, b, g, full, knee, bloom, n_groups, n_sub, tau):
         weight = spill[:, None, None]*room
         spill_p = weight/weight.sum(0)*spill.sum()
         f_g = jnp.clip(sum(g[k]*u**(k + 1) for k in range(len(g))), 0., 1.)
-        f = [1 - jnp.exp(-jnp.maximum(b[o, 0]*u + b[o, 1]*u**2, 0.)) for o in range(3)]
+        poly = [b[o, 0]*u + b[o, 1]*u**2 + (b[o, 2]*u**SHARE_POW if b.shape[1] > 2 else 0.)
+                for o in range(3)]
+        f = [1 - jnp.exp(-jnp.maximum(poly[o], 0.)) for o in range(3)]
         total = f[0] + f[1] + f[2] + f_g
         norm = jnp.maximum(total, 1.)
         c = jnp.stack([s*spill_p[i] + (1 - s)*f[o]/norm*w
