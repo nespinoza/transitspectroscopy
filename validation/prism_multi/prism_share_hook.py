@@ -20,7 +20,8 @@ The start is a stage-2 fit (_fit.npz of prism_share_model.py: its fitted per-pix
 are projected on the new terms) or an earlier run of this script (resumed).
 Run from validation/. Saves <prefix>_ckpt.npz per iteration and <prefix>.npz (theta, chi2 per
 dataset, b, g, full, bloom, e_hook map, globals).
-PRISM_NHOOK: hook modes per pixel (1).
+PRISM_NHOOK: hook modes per pixel (1); PRISM_HOOK_PRIOR: prior width of the amplitudes (1.5);
+PRISM_HOOK_ZERO=1: start the amplitudes at zero.
 """
 import sys, os, json, time
 from pathlib import Path
@@ -39,6 +40,9 @@ import prism_share_model as M                                        # noqa: E40
 import prism_crds_chebyshev as CC                                    # noqa: E402
 
 N_HOOK = int(os.environ.get('PRISM_NHOOK', '1'))
+# prior width of e_hook; PRISM_HOOK_ZERO=1: a resumed start with the hook amplitudes at zero
+HOOK_PRIOR = float(os.environ.get('PRISM_HOOK_PRIOR', '1.5'))
+HOOK_ZERO = os.environ.get('PRISM_HOOK_ZERO', '0') == '1'
 HOOK_AMP, GLOB_SCALE = 0.01, 0.02       # f_g per unit e_hook (at the mode's peak), per c_k
 MODES = Path('runs/prism_multi/crds_hook_modes.npz')
 
@@ -109,7 +113,8 @@ class HookProblem(M.Problem):
         return b, self.ghost(v), full, knee, bloom
 
     def prior(self, v):
-        return jnp.concatenate([super().prior(v), v['g_glob']/3, v['e_hook'].ravel()/1.5])
+        return jnp.concatenate([super().prior(v), v['g_glob']/3,
+                                v['e_hook'].ravel()/HOOK_PRIOR])
 
 
 def start_from_stage2(prob, d):
@@ -169,6 +174,9 @@ def main():
     d = np.load(start)
     theta = (jnp.asarray(d['theta']) if d['theta'].size == prob.n_par
              else start_from_stage2(prob, d))
+    if HOOK_ZERO:
+        theta = prob.pack({**{k: prob.unpack(theta)[k] for k, _ in prob.sizes},
+                           'e_hook': jnp.zeros((N_HOOK, prob.n))})
     r = prob.residuals(theta)
     print(f'start: chi2 + prior {float(r @ r):.4g}; {time.time() - t0:.0f} s', flush=True)
     theta = M.levenberg_marquardt(prob, theta, iterations, t0, 'hook fit',
