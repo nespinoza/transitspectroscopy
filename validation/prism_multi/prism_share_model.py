@@ -111,10 +111,19 @@ OOT_NEW = {'trappist1a': ('trappist1_1331o001_04101', [(500, 4700), (7500, 10497
            'wd0145': ('wd0145_03101', [(60, 467)]),
            'toi3984': ('toi3984_04101', [(500, 7500), (14000, 18105)]),
            'kepler167': ('kepler167_04101', [(500, 22368)])}
+# bright visits that sample WASP-39 b's high charges (survey; out-of-transit ranges from
+# prism_white_lc.py): with PRISM_DATASETS=bright (all of the above plus these)
+OOT_BRIGHT = {'wasp6': ('wasp6_04101', [(500, 7000), (15200, 19380)]),
+              'wasp19a': ('wasp19a_04101', [(500, 5300), (10600, 13318)]),
+              'wasp19b': ('wasp19b_04102', [(500, 8500), (13500, 18204)]),
+              'toi4010b': ('toi4010b_04102', [(500, 5800), (14000, 16275)]),
+              'toi4010c': ('toi4010c_04102', [(500, 6500), (16200, 19000)])}
 IN_TRANSIT = ('wasp39_04101', [(11240, 14240)])          # flat bottom, for the depths only
 DATASETS_BASE = tuple(OOT)
-if os.environ.get('PRISM_DATASETS', 'base') == 'all':
+if os.environ.get('PRISM_DATASETS', 'base') in ('all', 'bright'):
     OOT.update(OOT_NEW)
+if os.environ.get('PRISM_DATASETS', 'base') == 'bright':
+    OOT.update(OOT_BRIGHT)
 DATASETS = tuple(OOT)
 N_GHOST = int(os.environ.get('PRISM_NGHOST', '3'))       # ghost (non-linearity) polynomial order
 BARRIER, MAX_STEP = 1e3, 1.0      # barrier prior slope; largest parameter change per iteration
