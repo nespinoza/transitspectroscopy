@@ -1652,3 +1652,25 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   share_stage2_fit.npz (runs/prism_multi/reduced/hook1.log). Check afterwards:
   prism_share_hook_check.py (fitted amplitudes vs CRDS 0024/0022 projections; in this window
   the two CRDS files agree at only r 0.15 over 75 pixels above 30k).
+- [x] Hook model stopped at 40 it (7.90e6): hook amplitudes sd 14 (prior 1.5), no correlation
+  with CRDS (r 0.05/0.06), largest in wing rows peaking 12-30 kDN: the term absorbed the wing
+  misfit, not a hook. Stopped (with its resume and a hook-off run) for the redesign.
+- [x] Redesign, per the user: fit with a robust loss (Huber, ~absolute error); compare models by
+  predictive error on held-out integrations (PRISM_SPLIT=train/val: 30% of each visit's blocks,
+  chunks 2, 5, 8 of every ten) and on visits left out.
+- [x] Static map feasibility test (prism_static_map.py), the 5 visits that never saturate:
+  linear charge per read, conserving pair transfers A_o(Q_p, Q_q) (free 2-D Bernstein,
+  h, v, d, 2-row, 2-col), one global non-linearity (CRDS 0024 mean + 5 terms); 1750
+  parameters, ~2 s per iteration (vs ~6 min). Train chi2/obs 2.4-9.8 (median |white| 0.8-1.3);
+  the hook fit (17 visits) had 4-253 on these visits.
+  Prediction (light and bias from reads below 10 kDN only, the rest predicted), median
+  |error|/increment of the predicted reads:
+  | visit | held-out integrations | non-linearity only | visit left out |
+  | Kepler-51 | 0.48% | 1.88% | |
+  | TOI-3714 | 0.25% | 0.82% | |
+  | WD 0145 | 0.90% | 2.17% | |
+  | TOI-3984 | 0.13% | 0.45% | 0.27% |
+  | Kepler-167 | 0.14% | 0.34% | 0.21% |
+  Training integrations give the same errors as held-out ones (no overfitting). A visit left
+  out is predicted ~2x worse than held-out integrations of a fitted visit, and its early reads
+  also fit worse (TOI-3984 chi2/obs 86 vs 1.5): something visit-specific is left.

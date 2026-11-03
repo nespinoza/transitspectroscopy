@@ -138,6 +138,10 @@ G_SHAPE = int(os.environ.get('PRISM_GSHAPE', '0'))
 # steeper sharing: PRISM_SHARE_POW = P > 0 adds b_o3 u^P to each sharing law (b gets a third
 # term; prism_share_reduced.py fits it as global b_high); 0: off
 SHARE_POW = int(os.environ.get('PRISM_SHARE_POW', '0'))
+# held-out integrations: PRISM_SPLIT = 'train' or 'val' builds the median ramps from 70% or 30%
+# of each dataset's blocks: the blocks (in time order) in 30 equal chunks, chunks 2, 5, 8 of
+# every ten held out; '' (default): all blocks
+SPLIT = os.environ.get('PRISM_SPLIT', '')
 
 
 def load_state(directory, pattern, ranges):
@@ -156,6 +160,9 @@ def load_state(directory, pattern, ranges):
         mask.append(a['mask_dq'][r0 - 1:r0 + ROWS[1] - ROWS[0] + 1,
                                  c0 - 1:c0 + COLS[1] - COLS[0] + 1] != 0)
     blocks = np.concatenate(blocks)
+    if SPLIT:
+        held = np.isin(np.arange(len(blocks))*30//len(blocks) % 10, (2, 5, 8))
+        blocks = blocks[held if SPLIT == 'val' else ~held]
     d = np.diff(np.concatenate([np.zeros((len(blocks), 1) + blocks.shape[2:]), blocks], 1), axis=1)
     pair = (d[1:] - d[:-1])/np.sqrt(2)                       # consecutive blocks: no trends
     med = np.median(pair, axis=0)
