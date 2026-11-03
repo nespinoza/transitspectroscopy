@@ -182,6 +182,21 @@ recorded, with the two CRDS files. Middle: sharing. Right: refusal.}
 \end{figure}
 
 \subsection{How well it fits}
+Figure~\ref{fig:datacount} shows the data alone: observed against linear counts for the
+brightest pixel of every column, no model. The linear counts come from each pixel's nearly linear
+early groups (CRDS-linearised, through the origin). All visits fall on one curve up to full well
+($\sim$55.5\,kDN), which is what makes a single detector model possible; the pixels that leave it
+are neighbours of full cores, which receive spilled charge (purple), and one hot pixel (red).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{count_vs_linear.png}
+\caption{Data only. Left: observed against linear counts, brightest pixel per column, all groups
+of all visits (blue, orange: the two longest ramps; grey: the other visits; dotted: linear;
+solid: full well). Right: observed over linear, with running medians.}
+\label{fig:datacount}
+\end{figure}
+
 Figure~\ref{fig:progression} lists the fits since the sharing became global; Fig.~\ref{fig:count}
 shows the ramps of the brightest pixel per column for all 17 visits. The model follows every ramp
 from the linear regime through full well; residuals are tens of DN (rms 23--150\,DN per
