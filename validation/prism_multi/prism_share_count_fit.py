@@ -3,7 +3,7 @@ the fit window (padding columns at its edges left out), every group of every dat
 (points) and model (lines) against the linear counts lambda t of the fitted light; right,
 data - model per dataset.
   python prism_share_count_fit.py <ramps dir> <fit or checkpoint npz> <first col> <last col + 1>
-      <out png> [ROOM0] [fixed Q_on; -]
+      <out png> [ROOM0] [fixed Q_on; -] [reduced]  (reduced: a prism_share_reduced.py fit)
 Settings (refusal, halo, datasets, ghost order) from the PRISM_* environment, as for the fit.
 """
 import sys
@@ -20,12 +20,19 @@ import prism_share_model as M                                        # noqa: E40
 
 def main():
     directory, fit_npz, c_start, c_end, out = sys.argv[1:6]
+    reduced = sys.argv[-1] == 'reduced'
+    if reduced:
+        sys.argv.pop()
     if len(sys.argv) > 6:
         M.ROOM0 = float(sys.argv[6])
     if len(sys.argv) > 7 and sys.argv[7] != '-':
         M.Q_ON_FIX = float(sys.argv[7])
     P = M.prepare(directory, (int(c_start), int(c_end)))
-    prob = M.Problem(P, M.DATASETS)
+    if reduced:
+        import prism_share_reduced as R
+        prob = R.ReducedProblem(P, M.DATASETS)
+    else:
+        prob = M.Problem(P, M.DATASETS)
     v = prob.unpack(jnp.asarray(np.load(fit_npz)['theta']))
     b, g, full, knee, bloom = prob.physical(v)
     fig, axes = plt.subplots(1, 2, figsize=(15, 6.5))

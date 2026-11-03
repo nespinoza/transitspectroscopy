@@ -1,0 +1,390 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref,float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+
+\title{Recovering saturated NIRSpec PRISM data:\\ progress report}
+\author{Working notes (\texttt{validation/prism\_multi}, \texttt{Claude\_progress.md})}
+\date{3 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The goal is to use the saturated part of NIRSpec PRISM SUB512 time series, the brightest
+columns where the trace core fills within a few groups, by modelling what the detector does to
+the charge rather than cutting it away. WASP-39\,b is the proof of concept (NIRISS/SOSS gives the
+truth); TRAPPIST-1 is the target. This report covers where we started (Sec.~\ref{sec:start}),
+the detector model as it stands, fitted to 17 time series (Sec.~\ref{sec:current}), what its
+misfit tells us (Sec.~\ref{sec:misfit}), and the change we propose next (Sec.~\ref{sec:proposed}).
+In one line: the model now reproduces the ramps to tens of DN, but the core pixels lose charge
+to their neighbours from the very start of the ramp (a brighter-fatter effect) in a way the
+present sharing law cannot express without breaking the saturated datasets. The proposal is
+sharing driven by the \emph{difference} in charge between neighbours, which stops when the
+neighbour is full.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================================
+\section{How we started}\label{sec:start}
+
+\subsection{The problem}
+In WASP-39\,b's PRISM time series (5 groups per integration), the brightest pixel of the trace
+reaches full well, about 55\,kDN above bias, by group 2 or 3 between 0.6 and 2.06\,$\mu$m. The
+standard pipeline flags groups above the CRDS saturation threshold and corrects the rest with the
+CRDS non-linearity. Two things go wrong:
+\begin{itemize}
+\item the pixels that fill early keep only one to three usable groups, and
+\item charge moves. As a pixel fills, some of what it collects lands in its neighbours, and once
+it is full, most of what it cannot hold is collected by the rows above and below. Their ramps
+then \emph{accelerate}, which no non-linearity of their own can produce.
+\end{itemize}
+Figure~\ref{fig:start_soss} shows the result: deep false dips (to $-2000$\,ppm) in the
+saturated range, with both the CRDS and a self-calibrated non-linearity.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{prism_vs_soss.png}
+\caption{Starting point: WASP-39\,b, PRISM against SOSS. In the shaded range PRISM saturates;
+neither the CRDS (red) nor a per-pixel self-calibrated non-linearity (blue) removes the dips.
+Below 2.06\,$\mu$m: rms 790 (CRDS) and 610\,ppm (self).}
+\label{fig:start_soss}
+\end{figure}
+
+\subsection{What the data showed}
+\paragraph{Charge is moved, then spilled.} Summing the raw increments over the rows of a column
+shows how the charge redistributes (Fig.~\ref{fig:blooming}). Where the core row fills, its
+increments collapse to zero within a group while rows 14 and 16 jump: about 60--70\% of the
+charge the full pixel cannot hold is collected by its neighbours, the rest is not recorded
+anywhere. Where nothing fills, the same plot is smooth.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{prism_blooming_conservation.png}
+\caption{Raw increments per group (fraction of the group-0 total) by row, WASP-39. Left: the core
+row fills by group 2--3, and its neighbours take over. Right: columns where nothing fills.}
+\label{fig:blooming}
+\end{figure}
+
+\paragraph{Pixels near full well cannot be fitted alone.} Fitting each pixel's ramp up to the
+actual full well (Fig.~\ref{fig:fullwell}) works only with the groups before any pixel within a
+few rows fills. After that the neighbours' ramps are dominated by spill (panels i, j: $+40$ to
+$+450$\%).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{fullwell_ramps.png}
+\caption{Per-pixel ramps against fits up to the full well. Orange: groups after a nearby pixel
+filled; the spill makes them unusable for any per-pixel curve.}
+\label{fig:fullwell}
+\end{figure}
+
+\subsection{The benchmark: cutting groups}
+Keeping each pixel's groups only up to the moment any pixel within 6 rows and 10 columns fills,
+the ``group cut'', removes the dips (Fig.~\ref{fig:cut}): PRISM $-$ SOSS below 2.06\,$\mu$m has a
+mean of $+62$\,ppm and a few hundred ppm scatter, about 110--170\,ppm rms in the bins we use
+below. This is the number to beat, but it throws away photons. The aim since then has been to
+\emph{model} the charge instead.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{spectrum_prism_soss_groupcut.png}
+\caption{The benchmark: groups cut before any nearby pixel fills.}
+\label{fig:cut}
+\end{figure}
+
+\subsection{Breaking the ambiguity with more targets}
+Within one time series, ``this pixel records less'' (non-linearity) and ``this pixel gives
+charge away'' (sharing) look the same. So we gathered PRISM SUB512 time series of stars 50 times
+apart in brightness (now 17 in the fit: WASP-39, HATS-72, PH2 $\times2$, TOI-3714, Kepler-51,
+TRAPPIST-1 $\times4$, Teegarden's star, LP\,791, WASP-103, TOI-4010, WD\,0145, TOI-3984,
+Kepler-167). The same pixels are driven to different charges at different rates.
+Figure~\ref{fig:response} shows the first lesson: the recorded rate is a function of the
+accumulated charge, not of the rate (to $\sim$1\%, later confirmed to $\sim10^{-3}$); and below
+full well 85--90\% of the core's deficit is never recorded, while 10--15\% appears in the
+neighbouring rows.
+
+\begin{figure}[H]
+\centering
+\includegraphics[height=0.62\textheight]{prism_multi_response.png}
+\caption{Increment over the linear rate against the charge, five targets (colours). The core
+(row 15) and the column sum follow one curve for all targets. Rows 14 and 16 rise as the core
+fills: they receive charge.}
+\label{fig:response}
+\end{figure}
+
+%=====================================================================================
+\section{The current model}\label{sec:current}
+
+\subsection{The picture}
+A pixel is a bucket that photo-electrons fall into. Four things can happen to an electron that
+arrives (Fig.~\ref{fig:picture}):
+\begin{enumerate}
+\item \textbf{recorded}: the linear ramp;
+\item \textbf{not recorded} (response non-linearity, $f_g$): as the bucket fills, each electron
+moves the recorded signal less;
+\item \textbf{shared} with a neighbour ($f_o$, $o$ = along the row, across rows, diagonal): stored
+charge pushes arriving electrons sideways; under uniform light this cancels, under a spectrum the
+bright core gives more than it receives;
+\item \textbf{refused} because the bucket is full ($s$): a full pixel is a wall; what it refuses is
+spilled to its neighbours (row $\pm1$, along the row, diagonal, lost), and part of the ``lost''
+charge lands a few rows away (halo).
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\input{diagram_current.tex}
+\caption{Where arriving charge goes in the current model.}
+\label{fig:picture}
+\end{figure}
+
+\subsection{The equations, briefly}
+For pixel $p$ with charge $Q_p$ and arriving charge $A_p = \lambda_p + I_p$ (light plus what its
+neighbours send), with $u = Q/60\,\mathrm{kDN}$:
+\begin{align*}
+s_p &= \exp\!\left[-(F_p - Q_p)/L\right] \quad (Q_p < F_p),\qquad s_p = 1 \text{ at full well},\\
+f_o(Q) &= 1 - \exp\!\left[-(b_{o1}u + b_{o2}u^2 + b_{o3}u^6)\right],\\
+f_g(Q) &= \textstyle\sum_k g_k u^k \quad \text{(CRDS 0024 curve, global stretch and shape terms, small
+per-pixel changes)},\\
+\dot Q_p &= (1 - s_p)\,A_p\,\bigl(1 - f_{h} - f_{v} - f_{d} - f_g\bigr),
+\end{align*}
+and the incoming charge $I$ solves the flow from every pixel's shared and spilled fractions
+exactly at each step (charge conserved to $10^{-16}$). Recorded counts are $Q$ plus a per-pixel,
+per-visit offset. Per visit we fit the light map $\lambda$ (this is the spectrum, and the transit
+depth is its change in transit), the offsets and the length of the first group.
+Global: the sharing laws, the refusal length $L$, the spill split, the halo and the shape of the
+non-linearity. Per pixel: the full well $F_p$ (around its measured plateau) and a small
+correction to $f_g$.
+
+\subsection{Why the sharing law is global}
+Earlier fits (``stage 2'') let each pixel have its own sharing law and its own non-linearity. A
+Fisher analysis showed these trade off (correlation $\approx -0.85$, uncertainties inflated
+$25\times$): the per-pixel values were not measurements. Since stage 4 the sharing law is one law
+for all pixels, which the data can pin down.
+
+\subsection{The fitted ingredients}
+Figure~\ref{fig:ingredients} shows the current fit (stage 6) at a core pixel. Below $\sim20$\,kDN
+the fitted non-linearity follows the full-frame CRDS curve (0022), not the SUB512 one (0024) it
+started from; near full well it rises to 0024. Sharing is mostly across rows and grows steeply
+(the $u^6$ term); along the row it is invisible below $\sim35$\,kDN, because neighbouring
+columns are equally bright and exchanges cancel. Refusal switches on in the last $\sim1$\,kDN.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{ingredients_stage6.png}
+\caption{Current fit (stage 6), core pixel (column 107). Left: fraction of a new electron not
+recorded, with the two CRDS files. Middle: sharing. Right: refusal.}
+\label{fig:ingredients}
+\end{figure}
+
+\subsection{How well it fits}
+Figure~\ref{fig:progression} lists the fits since the sharing became global; Fig.~\ref{fig:count}
+shows the ramps of the brightest pixel per column for all 17 visits. The model follows every ramp
+from the linear regime through full well; residuals are tens of DN (rms 23--150\,DN per
+visit, against 55\,kDN ramps). The largest structure is an S-shaped residual in the 33-group
+WD\,0145 ramp (purple): the shape of the core's ramp below 40\,kDN is wrong, the subject of
+Sec.~\ref{sec:misfit}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{progression.png}
+\caption{Fit quality ($\chi^2$ + prior, 17 visits, columns 100--112). Stage 2 (grey) had
+per-pixel sharing, which is degenerate with the per-pixel non-linearity; stages 4--6 have one
+sharing law. Stage 6 is still running.}
+\label{fig:progression}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{count_fit_stage6.png}
+\caption{Current fit. Left: observed against linear counts for the brightest pixel per column
+(points: data; lines: model). Right: data $-$ model (linear within $\pm100$\,DN).}
+\label{fig:count}
+\end{figure}
+
+\subsection{Transit depths so far}
+Depths are not yet competitive. With stage 2 and the in-transit ramps tied to the
+out-of-transit detector (only the light free), WASP-39\,b depths in the saturated bins scatter
+1235\,ppm rms about SOSS, against $\sim$110--140\,ppm for the group cut. An injection test
+(fake transit through the model, with the model's own out-of-transit misfit added) gives about
+400\,ppm: the misfit of the ramps, not the extraction, sets the limit. Depths of stage 6 have
+not been computed yet. We also ruled out several suspects: the SUB512 dark (within $\pm1$\,DN),
+drifts of the offsets, full well or curvature through a visit (negligible), and a single global
+stretch of the CRDS curve.
+
+%=====================================================================================
+\section{What the misfit says}\label{sec:misfit}
+
+\subsection{Where $\chi^2$ sits}
+Classing every increment by the pixel's own charge and whether a neighbour is full
+(Table~\ref{tab:classes}) shows two weak spots: pixels next to a full one (the spill hand-off;
+20--25\% of $\chi^2$ from about 1\% of the increments) and moderately bright ``quiet'' pixels late in
+the ramp (1--5\,kDN per group; mostly the wings next to bright cores). Making sharing global
+(stage 6) raised $\chi^2$/obs in both, by 1.6--2.5 times.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+class & increments & $\chi^2$/obs stage 2 & $\chi^2$/obs stage 6 \\
+\midrule
+quiet, group 1 & 2720 & 6--108 & 5--143 \\
+quiet, groups 2+, $<1$\,kDN/group & 14\,520 & 62 & 46 \\
+quiet, groups 2+, 1--5\,kDN/group & $\sim$1500 & 877 & 1406 \\
+own $<20$\,kDN, no neighbour full & 19\,000 & 131 & 180 \\
+own 20--40\,kDN, no neighbour full & $\sim$560 & 626 & 1082 \\
+own $<20$\,kDN, neighbour full & 180--370 & 3570 & 9009 \\
+own 20--40\,kDN, neighbour full & 110--170 & 3868 & 6286 \\
+own $>50$\,kDN (full), neighbour full & $\sim$190 & 1526 & 2765 \\
+\bottomrule
+\end{tabular}
+\caption{Misfit by charge state (all 17 visits). Stage 2: per-pixel sharing; stage 6: global
+sharing.}
+\label{tab:classes}
+\end{table}
+
+\subsection{Charge migrating into the wings}
+Faint pixels next to bright cores have increments that grow over the ramp (charge arriving),
+by up to 600\% one or two rows from a saturated core, and by $\sim10$\% in the row next to an
+unsaturated core (TOI-3714). The model follows these well now (Fig.~\ref{fig:wing}). In the five
+visits whose cores never saturate, the row above the core receives 7--10\% of the core's loss in
+the data; the quadratic sharing law of stage 4 gave 13--14\%, the steeper law of stages 5--6
+matches it to within $\sim$5\,DN per group.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{wing_growth_stage6.png}
+\caption{Growth of each pixel's increment over the ramp (last group against group 2) against its
+row offset from the core. Blue: data; orange: current fit.}
+\label{fig:wing}
+\end{figure}
+
+\subsection{The core's early slope: brighter-fatter}
+The plainest test is how fast the increments shrink as a pixel fills,
+$\mathrm{d}\ln(\text{increment})/\mathrm{d}(\text{counts})$, for every visit
+(Fig.~\ref{fig:rate}). If the response depends only on charge, all visits trace one curve. They
+do, for the core row. But:
+\begin{itemize}
+\item the core's slope below 20\,kDN is $-0.007$ per kDN in the data and $-0.0035$ to $-0.004$
+in the fit;
+\item the rows next to the core \emph{rise} (row 6: $+0.005$ per kDN, row 8: $+0.02$ to
+$+0.04$), while the fit has them flat.
+\end{itemize}
+The CRDS SUB512 file (0024) predicts $-0.006$ for every row, cores and neighbours alike; the
+full-frame file (0022) predicts $-0.0035$. A consistent reading: each pixel's own non-linearity
+is close to the full-frame curve, and the core additionally hands $\sim$0.0035 per kDN of its
+charge to the neighbouring rows, linearly in its charge, from the start of the ramp. This is the
+textbook brighter-fatter effect. It would also explain why the SUB512 file, measured on a small
+window, looks like ``0022 stretched twice'' and fits bright ramps well: it contains both effects
+at once. The fit found the first half (it moved its non-linearity toward 0022) but kept the
+linear sharing term near zero.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{rate_vs_charge_stage6.png}
+\caption{Local slope of the ramp against the counts, all visits (dots: data, coloured by flux;
+red crosses: current fit). Left: core row; middle and right: the rows below and above it.}
+\label{fig:rate}
+\end{figure}
+
+\subsection{Why the fit refuses linear sharing}
+We held the linear vertical sharing coefficient at two values and refitted everything else on a
+narrow window (columns 105--107, all 17 visits, $\sim$65 iterations each). Overall the stronger
+term ($b_1 = 0.074$) is 12\% worse ($1.51\times10^6$ against $1.35\times10^6$). Per visit the
+answer splits (Fig.~\ref{fig:profile}): the visits whose cores never saturate, and WASP-39 and
+WASP-103, fit better (Kepler-167 149 vs 254, TOI-3984 70 vs 101, WASP-39 1070 vs 1186); the most
+saturated visits fit worse (HATS-72 842 vs 577, Teegarden 1359 vs 739, TRAPPIST-1\,a 400 vs 240).
+So the data want sharing proportional to charge before saturation, but the present law gets it
+wrong once neighbours fill.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{profile_b1.png}
+\caption{$\chi^2$/obs with strong linear sharing over weak, per visit (everything else refitted).
+Green: the stronger brighter-fatter term fits better.}
+\label{fig:profile}
+\end{figure}
+
+The likely reason is in the model's bookkeeping. Each pixel sends a fraction $f_o(Q_p)$ of what
+it receives to each neighbour, set by its own charge alone. A filling core next to a full pixel
+keeps sending; the full pixel refuses it, and it is spilled on, losing $\sim$20\% at every hop.
+The stronger the linear term, the more charge circulates around saturated regions and is lost,
+which the saturated visits do not allow.
+
+%=====================================================================================
+\section{The proposed model}\label{sec:proposed}
+
+Keep arrival, refusal, spill, halo and read-out. Change two things.
+
+\paragraph{1. Sharing driven by the charge difference, gated by room.} In the physical picture of
+the brighter-fatter effect (Antilogus et al.\ 2014; Hirata \& Choi 2020), stored charge shifts the
+boundary between two pixels toward the emptier one, in proportion to the difference of their
+charges. So the share of arriving charge that $p$ passes to neighbour $q$ becomes
+\[
+\phi_{p\to q} = k_o(\bar Q)\,\frac{\max(Q_p - Q_q,\,0)}{U}\,(1 - s_q),
+\]
+with $k_o$ a smooth function of the pair's mean charge (constant plus the steep term near full
+well that we already need). Two equally full pixels exchange nothing; a full neighbour
+($s_q = 1$) accepts nothing; a bright core next to faint wings shares linearly in its charge from
+the first electron. Charge stays conserved. Figure~\ref{fig:proposed} contrasts the two
+pictures.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=1.0, every node/.style={font=\small}]
+  % current
+  \node at (2,1.2) {\textbf{current}: share set by the sender's charge};
+  \fill[red!25] (0,0) rectangle (1.6,-1.2); \node at (0.8,-0.6) {full};
+  \fill[orange!25] (2.0,0) rectangle (3.6,-1.2); \node at (2.8,-0.6) {filling};
+  \fill[blue!10] (4.0,0) rectangle (5.6,-1.2); \node at (4.8,-0.6) {faint};
+  \draw[-{Stealth},thick,green!50!black] (2.0,-0.4) -- (1.6,-0.4);
+  \draw[-{Stealth},thick,red!70!black] (1.6,-0.8) -- (2.0,-0.8);
+  \node[align=center,font=\scriptsize] at (1.8,-1.7) {sent, refused,\\re-spilled ($-20\%$ per hop)};
+  \draw[-{Stealth},thick,green!50!black] (3.6,-0.6) -- (4.0,-0.6);
+  \node[font=\scriptsize] at (4.8,-1.6) {grows as $Q^2$, $Q^6$};
+  % proposed
+  \begin{scope}[xshift=7.5cm]
+  \node at (2,1.2) {\textbf{proposed}: share set by $Q_p - Q_q$ and the room in $q$};
+  \fill[red!25] (0,0) rectangle (1.6,-1.2); \node at (0.8,-0.6) {full};
+  \fill[orange!25] (2.0,0) rectangle (3.6,-1.2); \node at (2.8,-0.6) {filling};
+  \fill[blue!10] (4.0,0) rectangle (5.6,-1.2); \node at (4.8,-0.6) {faint};
+  \draw[thick,gray] (1.6,-0.6) -- (2.0,-0.6); \node[font=\scriptsize,align=center] at (1.8,-1.7) {no room:\\nothing sent};
+  \draw[-{Stealth},very thick,green!50!black] (3.6,-0.6) -- (4.0,-0.6);
+  \node[font=\scriptsize,align=center] at (4.8,-1.7) {$\propto Q_p - Q_q$\\from the first electron};
+  \end{scope}
+\end{tikzpicture}
+\caption{Current against proposed sharing between a full pixel, a filling core and a faint wing.}
+\label{fig:proposed}
+\end{figure}
+
+\paragraph{2. A non-linearity closer to the full-frame curve.} Start $f_g$ from the 0022 shape
+(or 0024 with its brighter-fatter part removed), keeping the global shape terms and the small
+per-pixel changes. Technically, the linear sharing coefficient will be fitted directly instead of
+as a logarithm: in log form the optimiser gets almost no push near zero, which is why every fit
+so far left it there.
+
+\paragraph{Tests, in order.}
+\begin{enumerate}
+\item The same profile on the narrow window ($\sim$25\,min per value): does the stronger
+brighter-fatter term now win in every class of visit, including HATS-72, Teegarden and
+TRAPPIST-1?
+\item Full fit of the 17 visits; then the plots of this report: the core's slope
+($-0.007$ per kDN) and the rising neighbours (Fig.~\ref{fig:rate}), the gains above and below the
+core, the misfit next to full pixels (Table~\ref{tab:classes}), and how large the per-pixel
+non-linearity corrections need to be.
+\item WASP-39\,b depths against SOSS and the group cut; then TRAPPIST-1.
+\end{enumerate}
+
+\paragraph{What would change the plan.} If difference-driven sharing still fails on the saturated
+visits, the gap is in how sharing and spill interact near full well; the next suspect is the
+refusal onset, which now switches on only in the last $\sim1$\,kDN. If the ramps fit but the
+depths do not improve, the remaining limit is the column-to-column misfit in transit, and the
+slow drifts through a visit (the settling seen by Alam et al.\ 2026, which we measured in our
+visits: 0.2--0.6\,h, larger for fainter bins) become the next thing to model.
+
+\end{document}
