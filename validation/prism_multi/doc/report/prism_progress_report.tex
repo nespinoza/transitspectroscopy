@@ -402,4 +402,51 @@ depths do not improve, the remaining limit is the column-to-column misfit in tra
 slow drifts through a visit (the settling seen by Alam et al.\ 2026, which we measured in our
 visits: 0.2--0.6\,h, larger for fainter bins) become the next thing to model.
 
+%=====================================================================================
+\section{Addendum: which part of the non-linearity differs between pixels}\label{sec:hook}
+
+Stage 2 fitted a full non-linearity curve per pixel and a sharing law per pixel, and the two
+traded against each other. To decide what can be shared by all pixels, we asked where the
+pixel-to-pixel differences are real, i.e.\ where they repeat between independent measurements.
+
+\paragraph{CRDS.} The two CRDS files that cover SUB512 (0024, one window-mode exposure; 0022, full
+frame) are independent measurements of the same pixels. A pixel's deviation from the typical
+curve repeats between them only at high charge: the correlation is 0.03--0.10 below 20\,kDN and
+0.3--0.44 at 30--55\,kDN. The part they share is 88\% a single shape, a ``hook'' that is zero
+below $\sim$10\,kDN and reaches $\sim$0.01 in $f_g$ at 55\,kDN (Fig.~\ref{fig:chebyshev}). (Along
+the way: SUB512 row 0 is row 958 of 0022, not 959.)
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{crds_chebyshev.png}
+\caption{Per-pixel CRDS non-linearity in our region. Top: curves, spread over pixels, spread of
+each Chebyshev coefficient. Bottom: principal components of the pixel deviations in each file;
+right: correlation of a pixel's deviation between the files against charge, and the shared
+modes (inset).}
+\label{fig:chebyshev}
+\end{figure}
+
+\paragraph{Our ramps.} The same test on the core row of the three bright visits whose cores never
+saturate (Kepler-167, TOI-3984, TOI-3714), using each pixel's ramp slope against its neighbours
+along the row (Fig.~\ref{fig:slope_repeat}): below 20\,kDN the halves of one visit agree at only
+0.2--0.37 (noise), above 20\,kDN they agree at 0.80--0.94, different visits at 0.68--0.79 and the
+CRDS prediction at 0.36--0.54 (0022 best). Real pixel differences are $\sim$0.0004 per kDN in
+slope, about 1\% in rate by 40\,kDN.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{pixel_slope_repeat.png}
+\caption{A pixel's deviation of the ramp slope in one visit against the same pixel in other
+visits and in CRDS 0022. Left: low charge (3--20\,kDN); right: high charge (20--40\,kDN).}
+\label{fig:slope_repeat}
+\end{figure}
+
+\paragraph{Consequence: the hook model.} Back to stage 2's per-pixel sharing, but with the
+non-linearity as one curve for all pixels (mean CRDS 0024 plus six free Chebyshev terms) and a
+single per-pixel amplitude of the hook (0.01 per unit, prior mean 0, width 1.5). That removes
+5 of the 6 per-pixel non-linearity parameters, the ones the data cannot tell from sharing. The
+fitted amplitudes are not told about CRDS, so their agreement with the CRDS projections for the
+same pixels is an independent check. Stage 2's own per-pixel curves differ by 0.10 rms, ten times
+what CRDS and our visits support: the degeneracy at work.
+
 \end{document}
