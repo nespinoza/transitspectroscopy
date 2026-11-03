@@ -38,7 +38,7 @@ def ingredients(fit_npz, out):
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.3))
     ax = axes[0]
     ax.plot(q/1e3, fg, 'k-', lw=2, label='fit (stage 6)')
-    for name, base, style in (('0024', 64, 'C0--'), ('0022', 959, 'C1--')):
+    for name, base, style in (('0024', 64, 'C0--'), ('0022', 958, 'C1--')):
         lin = fits.getdata(M.CRDS/f'jwst_nirspec_linearity_{name}.fits', 'COEFFS').astype(float)
         cc = lin[:, base + ROWS[0] - 1 + r, 1024 + 99 + c]
         d1 = sum(k*cc[k]*q**(k - 1) for k in range(1, len(cc)))
