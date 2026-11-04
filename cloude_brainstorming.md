@@ -49,13 +49,12 @@ transit times confirm the two best-sampled: b fits one period to 0.3 min rms, e 
 | h | 2 | +36 +- 34 | +61 |
 | g | 2 | -64 +- 57 | -45 |
 
-- **No common break at the saturated band.** The signs differ between planets, and e is flat to about 15 ppm. The spectra rise smoothly to the blue. I
-  read that as stellar contamination, as others have, but I haven't tested it here.
+- **No common break at the saturated band.** The signs differ between planets, and e is flat to about 15 ppm. The smooth rise to the blue turned out to be mostly
+  my fixed limb darkening (see the section above).
 - **Paired test, free of any stellar signal:** the same transit with reads below 53 kDN minus reads below 30 kDN differs by +30 to +40 ppm in the saturated
   band, and by 1-9 ppm in a control band. So a detector effect remains at about 0.5% of the depth. That's near the requirement, not below it.
 - **Event-to-event scatter is larger than the noise in the blue:** about 200 ppm in the saturated band (noise about 70), 120-145 in its neighbours (noise about
-  60), and 60-80 in the control band (noise 50-65). It doesn't change with the read limit or with slopes against zero point, which points to the star, but I
-  can't prove that.
+  60), and 60-80 in the control band (noise 50-65). It doesn't change with the read limit or with slopes against zero point. See the section above: it's slow noise in the light curves, not transit response.
 - **Limits of this pass:** one fixed limb darkening for all bins, shapes from the white light with a nominal period, and a quadratic baseline. These depths test
   the detector; they aren't a final spectrum.
 
@@ -121,6 +120,59 @@ In order:
 
 Not machine-limited, but also still open: the unexplained 55 ppm per 0.04 um bin on WASP-39; the slit-edge a against the noise a; FLAT4's 0.1-0.7% in the blue; and E19. With PG 1057 in hand, E19 is
 less urgent than I said, though it's still the only clean uniform-light case.
+
+---
+
+## TRAPPIST-1: proper fits and where the blue scatter comes from (4 November, added later)
+
+This replaces the first TRAPPIST-1 pass in "Overnight results". Code: `validation/prism_multi/prism_trappist.py`, `trappist_final.py`, `trappist_star.py`, `trappist_fake.py`,
+`trappist_stars_compare.py`, `trappist_step.py`; logs in `validation/runs/prism_multi/trappist/`. These fits use one duration shape per planet, limb darkening per wavelength band shared by all planets, a
+wavelength map per visit, and overlapping transits fitted together. Of 48 transits, 40 are clean and named. Blocks are still 20 integrations.
+
+![TRAPPIST-1 spectra](validation/prism_multi/doc/brainstorm/fig_t1_spectra.png)
+
+**Corrections to what I said earlier:**
+
+- **Most of the blue rise was my fixed limb darkening.** The spectra are much flatter now, though a rise remains below about 1 um.
+- **The spectrum moves along the dispersion between visits, by up to about 5 columns.** The plain flux peak moves from column 110 to 104, and two column ranges agree. With per-visit wavelengths, the scatter in out-of-transit colour falls from up to 16% to about 3%. The map is tied to one reference
+  visit, so a common offset of up to about 1 column is possible.
+
+**Results (saturated band minus other bands, ppm, with total errors):**
+
+| Planet | Transits | White depth | Minus neighbours | Minus 1.64-3 um | Repeatability chi2/dof, white errors -> total errors |
+|---|---|---|---|---|---|
+| b | 14 | 7445 | -100 +- 30 | +52 +- 26 | 1.10 -> 0.48 |
+| e | 18 | 4953 | -32 +- 24 | +66 +- 21 | 1.91 -> 0.75 |
+| d | 4 | 3787 | +6 +- 48 | +74 +- 42 | 3.28 -> 0.96 |
+| h | 2 | 3446 | -2 +- 69 | -3 +- 60 | 1.89 -> 0.50 |
+
+Total errors below 1 suggest the slow-noise term is somewhat too large. Errors of the mean per 0.08 um bin are 33-49 ppm for b and e.
+
+**Where the blue scatter comes from.** My first explanation, spots on the transit chord, doesn't fit:
+
+- The scatter is about the same in ppm for b and e, though their depths differ by 1.5x; contamination of the chord should scale with depth.
+- Same-visit b and e transits don't correlate in the blue (r = -0.20 in the saturated band), and the scatter doesn't follow out-of-transit colour (r = +0.01) or trace position (r = +0.19).
+- **Fake transits at times with no planet show the same scatter.** So it's slow noise in the blue light curves, and it has nothing to do with how transits respond. Including it brings repeatability to about 1.
+
+| Fake transits, 1.0-1.32 um relative to 2.2-3.0 um | Scatter (ppm) | In units of white noise |
+|---|---|---|
+| WASP-103 (F) | 65 | 1.3 |
+| Kepler-167 (K) | 73 | 1.1 |
+| Teegarden's star (M7), fills at a similar rate | 73 | 1.6 |
+| TRAPPIST-1, program 6456 | 84 | 2.3 |
+| TRAPPIST-1, program 9256 | 250 | 7.4 |
+| TRAPPIST-1, program 12492 | 497 | 16.8 |
+
+Since other stars in the same columns, including one that fills pixels similarly, don't show it, and it changes a lot between TRAPPIST-1 programs, I attribute it to the star's own slow blue variability. That's an inference from a modest sample (95 fake epochs, overlapping), and I haven't identified the mechanism. Removing a drift along the dispersion doesn't help; that drift is only about 0.0025 columns.
+
+**The step just past 1.32 um is not the detector.** It sits at the edge of the band where pixels fill, so I tested it. It survives with reads below 30 kDN only, and it stays at the same wavelength in visits shifted by several columns. It's about twice as large in b as in e. That fits a stellar water band, or the planets, not saturation.
+
+**Still open:**
+
+- Visits with large shifts look about 100-190 ppm deeper at 1.06-1.1 um than the others, in both b and e. With only 5 transits each and this slow noise, that's about 2 sigma; I don't know if it's real.
+- Saturated band minus 1.64-3 um is +50-75 ppm in b, e and d, without clearly scaling with depth. The read-limit test gives +30-40 ppm, so part of this may be the detector.
+- In the same-visit test, b and e do correlate at 3.0-4.2 um (r = +0.71, p about 0.002 before allowing for five bands). I haven't looked into it.
+- I used fixed limb-darkening bands and a quadratic baseline, and I didn't model flares beyond masking them. Slow noise should go into the fit properly, with a noise model rather than as an added error.
 
 ---
 

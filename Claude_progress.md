@@ -1756,3 +1756,10 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
   fixed, nominal period, quadratic baseline, 20-integration blocks. Also a zero-level drift of ~1-3 DN/pixel over a visit, removed from all reads.
 - High-priority list for the new machine: cloude_brainstorming.md, "Overnight results".
 
+## 2026-11-04: TRAPPIST-1 fits and the blue scatter (plan items 1-2)
+
+- [x] prism_trappist.py: flux cache, events, shape per planet, limb darkening per band (q1 0.70 at 0.75 um to 0.20 at 3.9 um), per-visit wavelengths (shifts up to 5 columns, confirmed by the plain flux peak). 40 of 48 transits clean. White depths b 7445, e 4953, d 3787, h 3446 ppm. The blue rise was mostly the old fixed limb darkening.
+- [x] Scatter: same ppm for b and e, no same-visit correlation in the blue, no colour or trace correlation. Fake transits with no planet show it: 1.0-1.32 um 65-73 ppm in WASP-103, Kepler-167, Teegarden; 84-497 ppm in TRAPPIST-1 by program. Attributed to slow stellar variability (inference). Repeatability chi2/dof near or below 1 with it included.
+- [x] Step past 1.32 um: survives reads < 30 kDN and stays at one wavelength across shifted visits: not the detector.
+- Open: shifted visits deeper at 1.06-1.1 um (~2 sigma); saturated minus 1.64-3 um +50-75 ppm; same-visit correlation at 3-4.2 um; noise model in place of an added error.
+
