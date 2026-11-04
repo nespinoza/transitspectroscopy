@@ -1672,5 +1672,9 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   | TOI-3984 | 0.13% | 0.45% | 0.27% |
   | Kepler-167 | 0.14% | 0.34% | 0.21% |
   Training integrations give the same errors as held-out ones (no overfitting). A visit left
-  out is predicted ~2x worse than held-out integrations of a fitted visit, and its early reads
-  also fit worse (TOI-3984 chi2/obs 86 vs 1.5): something visit-specific is left.
+  out is predicted ~2x worse than held-out integrations of a fitted visit. (Its early reads
+  first looked bad, chi2/obs 86: the light/bias fit was capped at 30 iterations, unconverged;
+  at 200 they fit at 4.1 (TOI-3984), 7.5 (Kepler-167).)
+- [x] Smoothness prior on the transfer laws (STATIC_SMOOTH = sd of 2nd differences of the
+  Bernstein coefficients), leave TOI-3984 out: off 0.263%, sd 3 0.167%, 1 0.226%, 0.3 0.229%,
+  0.1 0.231% (predicted reads). Checking on Kepler-167.

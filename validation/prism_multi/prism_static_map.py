@@ -48,6 +48,10 @@ if os.environ.get('STATIC_NO_TRANSFER', '0') == '1':        # baseline: non-line
 N_BERN, N_NL = 7, 5
 PAIRS = [(i, j) for i in range(N_BERN + 1) for j in range(i + 1, N_BERN + 1)]
 W_SCALE, NL_SCALE, HUBER, Q_EARLY = 0.01, 0.01, 3., 1e4
+# smoothness of the transfer laws: prior sd of the second differences of the (antisymmetric)
+# Bernstein coefficient matrix along both charges (STATIC_SMOOTH; 0: off). Without it the
+# laws extrapolate wildly into charge pairs only one visit samples
+SMOOTH = float(os.environ.get('STATIC_SMOOTH', '0'))
 U = M.U
 
 
@@ -157,6 +161,12 @@ class StaticProblem(M.Problem):
             v[f'e_bias_{t}'] for t in self.datasets]
         if not self.fixed:
             prior += [v['w'].ravel()/30, v['nl']/30]
+            if SMOOTH and len(OFFSETS):
+                w = jnp.zeros((len(OFFSETS), N_BERN + 1, N_BERN + 1)).at[
+                    (slice(None),) + tuple(np.array(PAIRS).T)].set(v['w'])
+                w = w - jnp.swapaxes(w, 1, 2)
+                prior += [jnp.diff(w, 2, axis=1).ravel()/SMOOTH,
+                          jnp.diff(w, 2, axis=2).ravel()/SMOOTH]
         return jnp.concatenate(prior)
 
 
@@ -218,7 +228,7 @@ def main():
     start = {'tau': np.zeros(len(datasets)),
              **{f'e_{k}_{t}': np.zeros(prob.n) for t in datasets for k in ('lam', 'bias')}}
     theta = M.levenberg_marquardt(prob, prob.pack({k: jnp.asarray(x) for k, x in start.items()}),
-                                  30, t0, 'early-read fit')
+                                  200, t0, 'early-read fit')
     rep = report(prob, theta, 'predict')
     json.dump(rep, open(f'{prefix}.json', 'w'), indent=1)
     print('saved', f'{prefix}.json', flush=True)
