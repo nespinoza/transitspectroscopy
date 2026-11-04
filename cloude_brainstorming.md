@@ -237,6 +237,30 @@ With 3 reads the slope against the factor is 0.98 and the column is close to noi
 
 ---
 
+## WASP-39 b with juliet: PRISM against SOSS (4 November, added later)
+
+Code: `validation/prism_multi/wasp39_juliet.py`, `wasp39_juliet_all.sh`, `wasp39_juliet_plot.py`; products in `validation/runs/wasp39/juliet/` (`spectra.npz`, `stats.txt`).
+
+![WASP-39 juliet spectra](validation/prism_multi/doc/brainstorm/fig_w39_juliet.png)
+
+Same model for both, in 0.04 um bins, each fitted with dynesty's dynamic nested sampling: free depth, free quadratic limb darkening, multiplicative exponential trend, Matern-like celerite GP on time, free jitter. Period, a/R* and inclination fixed and shared; mid-time from each white-light juliet fit. SOSS goes through the PRISM line profile. Note for juliet: this kernel's `GP_sigma` is in relative flux, not ppm.
+
+**In short:** PRISM and SOSS agree within the errors over the band where the core saturates, with no break at the saturated band. The scatter between them hasn't fallen, though: the errors grew until they cover it.
+
+| Band (um) | Bins | Weighted mean difference (ppm) | Scatter (ppm) | Expected (ppm) | chi2 about a constant |
+|---|---|---|---|---|---|
+| 0.62-0.86 | 5 | +132 +- 37 | 87 | 82 | 5.1/4 |
+| 0.86-2.06 | 29 | -26 +- 15 | 82 | 80 | 27.6/28 |
+| 1.00-1.32 (saturated) | 8 | mean -20 | 62 | 78 | not computed |
+| 2.06-2.80 | 18 | -15 +- 34 | not computed | not computed | 10.9/17 |
+
+- **Errors grew.** Median PRISM error at 0.86-2.06 um is 68 ppm with juliet and 42 ppm with least squares and fixed limb darkening. The scatter is 82 ppm, where the least-squares version gave 74-82 about a cubic. So the 55 ppm excess is now covered by the errors; it has not been removed.
+- **0.2 um bins, 0.86-2.06 um:** 49 ppm scatter against 37 expected, treating bins as independent, which SOSS bins aren't quite.
+- **Offset in the blue.** Below 0.86 um PRISM is 132 +- 37 ppm deeper than SOSS. This is SOSS order 2, and I don't know the cause.
+- **Limb darkening agrees without being tied together.** q1 at 0.86-2.06 um: medians 0.141 and 0.140, r = 0.96, rms difference 0.014.
+- **PRISM extends the spectrum** to 4.34 um, with a sharp rise at 4.2-4.34 um, as expected for CO2. No SOSS comparison exists past 2.8 um.
+- **Not tested:** the shared orbit is fixed, and the first 1000 integrations of PRISM are skipped.
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

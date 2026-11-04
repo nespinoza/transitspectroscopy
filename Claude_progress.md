@@ -1771,3 +1771,7 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 - Open: origin, whether it scales with depth, lamp request E19. Decision with the user.
 - [x] FLAT4 follow-up: per-pixel curves in columns 105-121 give 140 to 127 ppm (noise 61); columns 121-180 unusable at 53 kDN (reason not established). Two-read excess mostly shared with WASP-6 (~105 of ~127 ppm). TOI-4010 (two good visits) shows no pattern: ratio -0.05 (95% -0.25 to +0.20), so not fixed in ppm; fractional or specific to those G-star systems. Should not limit TRAPPIST-1. toi4010c fit fails.
 
+## 2026-11-04: WASP-39 b juliet spectra
+
+- [x] wasp39_juliet.py: PRISM 94 bins and SOSS 56 bins, all fits succeeded, dynesty dynamic, free LD, exponential + GP, jitter. 0.86-2.06 um: mean -26 +- 15 ppm, scatter 82 vs expected 80, chi2 27.6/28. Errors grew (68 vs 42 ppm for PRISM), scatter unchanged. Below 0.86 um: +132 +- 37 ppm, unexplained.
+
