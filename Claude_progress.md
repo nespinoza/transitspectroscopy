@@ -1688,3 +1688,38 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   1.6% vs 0.9%; full pixels 15% vs 5.6%. The crude spill (no halo, instant split by room)
   is the weak part. (prism_misfit_abs.py needs PRISM_REFUSAL/HALO/... set explicitly: M is
   imported before the other scripts set their defaults.)
+
+## 2026-11-04: co-architect brainstorm (cloude_brainstorming.md)
+
+User: review everything done on non-linearity + charge migration + BFE, write top models, experiments
+and costs in a report; do not execute; say so if current setups can't get there. No detector fits run.
+About 30 short read-only checks in validation/prism_multi/brainstorm/ (run_all.sh, logs in
+runs/prism_multi/brainstorm/logs). Main findings, all on existing data plus small downloads:
+- [x] Depth is the local ramp slope at each read (X_out - X_in = d t X'(t)); explains the depth map
+  per row and group (Figure 1). Absolute fit does not rank response: reads before hand-off, static
+  map median |z| 2.1 but response chi2/obs 31, depth rms 1645; stage 6: 7.2, 5.3, 82; stage 2: 7.8,
+  2.7, 73. All reads, differential estimator (y = X_out - X_in against the fit's response): stage 2
+  1385, stage 6 603 (first stage 6 depths), static 3185 ppm vs SOSS (6 bins, columns 100-112).
+- [x] In-flight lamp ramps in our mode: NRS_LAMP SUB512 PRISM NRSRAPID, FLAT5 110 groups x 10 (6647,
+  9275, 12554), FLAT4 2 groups x 500 (1123, 1486, 4458, 6647, 9275, 12554); rows 8-21 lit nearly
+  uniformly. Own slope about -0.006/kDN (0024-like above 10 kDN, no extra curvature below); epochs
+  agree to < 1e-3; FLAT4 at up to 25 kDN/group agrees to 0.4% (0024 1%, 0022 3.7%). The progress
+  report's "own curve ~0022 plus linear sharing" reading is wrong.
+- [x] Slit edge as a sharing experiment: S_p = Q_p - (a/4) sum_q (Q_p^2 - Q_q^2), a = (2.10 +- 0.16)e-6
+  per DN between rows, two-row term consistent with 0. With 0024 mean + this a, nothing fitted to stars:
+  bright-pixel response 1.002, 0.996, 1.012, 1.000, 1.016 per read before hand-off, WASP-39.
+- [x] Linearised column sums (lamp curve) have constant rate to 0.1-0.3% in 10 visits until a pixel
+  fills, then drop; Ross 458C (300 groups, 0.3 kDN/group, peak columns 106-109) shows the knee resolved
+  and conserved to 0.8%, reaching 53.3 kDN (no plateau).
+- [x] Simplest estimator (linearise, sum rows, reset as zero point, stop at first fill): flat-bottom
+  WASP-39 rms 78-131 ppm per 0.04 um bin at noise 82-160, vs slopes-only cut 214-261 at 180-190.
+  Pipeline cut (full light curves, slopes only) 154-183 about a cubic at expected 61.
+- [x] Gains in photon terms: zero point 1.13-1.45 (HATS-72 2.34); further from all reads: TRAPPIST-1
+  1.03-1.12, WASP-39 1.16-1.40.
+- [x] Failed: model-free slopes per pixel, stretch of the column sum, one-parameter loss after fill
+  (700-2000 ppm). Plateau independent of rate (-8 DN per e-fold). Hot pixel (21,130): 0.57% per
+  horizontal neighbour. Jitter mode +-0.5% in rows 14/16 per block.
+- Verdict in the report: current setups won't reach tens of ppm; test the conservation estimator first
+  (E1, E2), keep physics in the lamp curve and sharing law, treat reads after a fill as separate research
+  and ask for longer lamp ramps (E19). Nothing has been run on TRAPPIST-1 depths yet.
+

@@ -1,0 +1,807 @@
+# Recovering saturated PRISM data: where we stand and what to try next
+
+Co-architect report, 4 November 2026. It is written for you and for the model that will execute
+the work. I ran no new detector fits. I did run about 30 short read-only checks on data we
+already had, plus a few small downloads, because they changed the recommendation. Section 3 and
+the appendix say exactly what they were.
+
+**Terms used throughout**
+
+- A **read** is the recorded counts at one group; read 0 is the first.
+- A pixel **fills** when it reaches its plateau, about 55.5 kDN above bias.
+- The **hand-off** is what happens around a pixel as it fills and its neighbours take over.
+- The **response** of a read is how much it changes per unit of fractional dimming.
+
+## Bottom line
+
+**1. I don't believe any of our current setups reaches tens of ppm.** This covers the time-stepped
+flow model (stages 2-6), the hook model and the static map with free pair laws.
+
+- They all fit absolute ramps and read the depths off the fit.
+- The best depth scatter in saturated bins is 603 ppm: stage 6, with a new estimator, over only
+  6 bins. The group cut gets 110-180 ppm in comparable tests.
+- Since the walls model in October (919 ppm), the best scatter has improved only to that 603 ppm.
+  The reads after a fill would need about 3-10x better response than we have (Section 2.3).
+- In every visit that saturates, the hand-off happens inside a single group, so the data barely
+  constrain what the depth needs there. For those reads, more modelling on the same data will
+  give incremental gains. That is a data limit, not only a model limit.
+
+**2. The wall comes from what we asked of the data, not from the detector being too complicated.**
+A transit depth depends on how each read responds to a small dimming, which is the local slope of
+the ramp at that read. It does not depend on how well a model matches the ramp's values. Our
+models with the best absolute fits have the worst response (Section 2.2).
+
+**3. Two findings from this session change the plan.**
+
+- **Lamp ramps exist in exactly our mode.** MAST has in-flight internal lamp exposures in SUB512
+  with PRISM: 110 groups in nearly uniform light, plus 2-group ones at stellar rates. They give a
+  pixel's own response directly. Above about 10 kDN its slope is close to CRDS 0024, and it rules
+  out the "0022 plus linear sharing" reading in our progress report.
+- **Charge is conserved until a pixel fills.** Pass each pixel through the lamp curve and sum the
+  rows of a column, and the summed rate stays constant to about 0.1-0.3% in all 10 visits I
+  checked, with nothing fitted to any star (Figure 4). Before the first fill, a column sum needs
+  no sharing model at all.
+
+**4. The simplest estimator is already limited by noise in the test I could run.** It passes every
+pixel through the lamp curve, sums the rows, uses the reset as a zero point, and stops at the first
+fill in the column.
+
+- On WASP-39, in the flat-bottom test, it scatters about 80-130 ppm per 0.04 um bin against SOSS.
+  Its own noise in that test is 80-160 ppm.
+- The usual slopes-only cut scatters about 200-260 ppm in the same test (Figure 6).
+- This test cannot see below about 100 ppm. Experiment E1 is what can show whether this reaches
+  tens of ppm.
+
+**5. The reads after a fill are worth much less than we assumed.** For TRAPPIST-1 (5 groups), they
+would improve the noise by at most 12%, in the worst band. For WASP-39 the figure is about 40% in
+the worst bands. Using the reset as a zero point gains 15-45% with no physics model.
+
+**My recommendation, in order:**
+
+1. Build and test the conservation estimator on WASP-39 and TRAPPIST-1 (hours on the laptop).
+2. Pin the physics where it pays: the lamp curve and a one-coefficient sharing law.
+3. Treat the reads after a fill as a separate research problem, and get data that resolve the
+   hand-off in time. That includes a small lamp calibration request.
+
+This is not giving up physics for a cut. A read before the fill cannot know what happens after it,
+so stopping there is exact, not an approximation. The physics stays in the lamp curve and in
+charge conservation, and the only cost is the photons left unused.
+
+---
+
+## 1. What we tried and what each attempt taught us
+
+Depth scatter is PRISM minus SOSS in saturated bins, in ppm. The ranges and bins differ between
+rows, so treat these as orders of magnitude.
+
+| Attempt | Scatter | Lesson |
+|---|---|---|
+| CRDS or per-pixel self-correction, all groups | 610-790 | Neighbours receive charge that no own-pixel curve can explain |
+| Group cut | 110-170 | Hard to beat; it keeps only reads before the hand-off |
+| Per-pixel GP maps with exchange | 490-3560 | Flexible fields absorb misfit; ramp chi2 and depths rank models differently |
+| Blooming terms, joint five-target fit | 4700-4900 | A filling source acts as a step that amplifies errors |
+| JAX forward model | 4300 | Sharing and blooming are degenerate |
+| Sharing, spill and walls | 920 | The first real step forward; full pixels as walls is right |
+| Knee and finer time steps | 1220-2600 | Chi2 halved while depths got worse |
+| Exponential refusal and halo | 1130; 640 through the full reduction | Column-to-column misfit sets the limit |
+| 17 visits, stage 2 | 1235 | Per-pixel sharing trades against per-pixel non-linearity (r about -0.85) |
+| Stage 6, global sharing | 603 (new this session) | Worse chi2 than stage 2, much better depths |
+| Hook model | none computed | The hook amplitudes absorbed wing misfit |
+| Static map, free pair laws | absolute error 0.13-0.9%; depths 3185 with its crude spill | Best absolute prediction, worst response |
+
+Three patterns run through this:
+
+- Better chi2 has repeatedly come with worse depths.
+- Fewer free parameters have repeatedly meant better depths.
+- The group cut was never beaten, and we never asked why it works. Section 3.3 answers that:
+  below the first fill, column sums conserve charge.
+
+---
+
+## 2. Why we hit the wall
+
+### 2.1 A transit is the ramp played slightly slower
+
+We showed that a pixel's response depends on accumulated charge, not on rate. So when all the light
+dims by a fraction d, the detector goes through the same sequence of states, only slower. The
+in-transit ramp is the out-of-transit ramp replayed at speed (1 - d):
+
+```
+X_in(t) = X_out((1 - d) t)     so     X_out(t_k) - X_in(t_k) = d * t_k * X'(t_k)
+```
+
+The depth signal at a read is the **local slope of the ramp at that read, times the time**. Nothing
+else enters. Figure 1 shows this in plain data, as the depth recorded in each group increment
+divided by the true depth.
+
+![Recorded depth over true depth per row and group increment](validation/prism_multi/doc/brainstorm/fig_depth_map.png)
+
+*Figure 1. WASP-39 b, no model. Left: a column whose core fills. Right: a column where nothing
+fills. A value of 1 means the increment records the true depth.*
+
+- **Column 140, row 15 (nothing fills).** The recorded depth falls from 0.95 to 0.22 of the truth
+  as the ramp flattens. There is no spill here; this is only the slope.
+- **Column 106, row 15 (fills).** Once the pixel is full, its slope is zero and it records no
+  depth. The increment in which it fills reads about -6 times the truth, because in transit it
+  fills later and collects more.
+- **Column 106, row 16 (neighbour of the core).** At read 2 the ramp has just turned upward, with a
+  slope of about 14.9 kDN/group against 19.8 kDN recorded at t = 3. The formula predicts 2.26 times
+  the true depth in the cumulative counts; the measured value is 2.22.
+
+These amplifications are the source of our false dips. A dimming of 2% delays a fill by 2% of its
+time, and that moves a large chunk of charge between increments.
+
+**What this requires.** The error in the response must be smaller than target/depth:
+
+| Target | Depth | Response error allowed |
+|---|---|---|
+| WASP-39 b, 30 ppm | ~22,700 ppm at the flat bottom | 0.13% |
+| TRAPPIST-1 planets, 30 ppm | ~3500-7500 ppm, by planet | about 0.4-0.9% |
+
+So at the same number of ppm, TRAPPIST-1 is about 3-6x easier than WASP-39.
+
+### 2.2 Absolute fit quality does not rank response quality
+
+I took three existing fits and computed each one's response by dimming its light map by 2.25%. I
+then compared that with the real in-minus-out difference of the WASP-39 ramps, solving for one
+depth per bin. The model's absolute misfit cancels in this estimator; only its response matters.
+This covers columns 100-112 and 6 bins. "Median |z|" is the misfit in units of the data noise.
+
+| Fit | Absolute median \|z\| | Response chi2/obs | Depth - SOSS rms |
+|---|---|---|---|
+| **All reads** | | | |
+| Stage 2 (per-pixel sharing) | 9.5 | 142 | 1385 |
+| Stage 6 (global sharing) | 9.7 | 65 | 603 |
+| Static map with saturation | 13.9 | 1338 | 3185 |
+| **Reads before the hand-off** | | | |
+| Stage 2 | 7.8 | 2.7 | 73 |
+| Stage 6 | 7.2 | 5.3 | 82 |
+| Static map with saturation | **2.1** | **31** | **1645** |
+
+In the reads before the hand-off, the static map fits the ramps more than 3x better than stage 6
+and responds about 6x worse. Stage 6 has twice the chi2 of stage 2 and half the depth scatter. This
+agrees with your point that training chi2 is not the test. It also adds something: absolute
+predictive error isn't a sufficient test either, because it doesn't measure the slope at the read.
+
+Changing the estimator alone is not the fix. Stage 2 gives 1385 ppm with this estimator and 1235 ppm
+with the old tied in-transit fit, so its response is simply wrong.
+
+I can't fully separate the static map's crude spill from its free laws here. The laws fitted to the
+non-saturating visits, applied to WASP-39, give a response of 0.999 at read 0 and 0.04 at later
+reads, but those laws are extrapolating into charge pairs they never saw. E8 includes a fair test.
+
+### 2.3 Reads after a fill are far from what they would need
+
+Response error by state in the same window, as data over model with 1.00 meaning correct. These are
+averages over a state. Individual pixels are off by about 10%.
+
+| State of the increment | Stage 2 | Stage 6 |
+|---|---|---|
+| Before the hand-off, group 0 | 0.988 | 0.944 |
+| Before the hand-off, later groups | 1.017 | 1.032 |
+| Neighbour fills during the increment | 0.934 | 0.957 |
+| Neighbour already full, own charge < 40 kDN | 1.013 | 1.063 |
+| Own charge above 40 kDN beside a full pixel | -0.104 | 0.998 |
+| Fills during the increment | 0.976 | 1.003 |
+
+Using all reads would cut the photon noise roughly in half in this window (from 107 to 55 ppm). But
+with stage 6, weighting those reads by an assumed 5% response error gives scatter 192 ppm at noise
+92 ppm, while using only the reads before the hand-off gives 82 ppm at noise 107 ppm. By a rough
+scaling of those numbers, they only start to help once their response is good to about 1-2%, and they
+are at about 3-10%.
+
+### 2.4 The fits drove the own non-linearity the wrong way
+
+Since stage 3 we have let the shape of the own non-linearity float, and it moved toward CRDS 0022
+below 20 kDN. The progress report read this as "own curve like 0022, plus linear sharing". The lamp
+data say otherwise (Section 3.1). This probably explains why stage 6 has a response error of 5.6% at
+read 0 and a mean depth 640 ppm below the cut in the reads before the hand-off.
+
+### 2.5 No visit resolves the hand-off in time
+
+A fill takes a few kDN. The visits in which a pixel fills step by about 13-33 kDN per group at the
+first read. The hand-off therefore always happens within one group, and only its integrated effect is
+measured, while the depth needs the slope on either side of it.
+
+The visits that sample finely never reach the plateau: WD 0145 and Kepler-51 step by about 2-3 kDN
+per group. The best public case I found is Ross 458C (300 groups, 0.3 kDN per group), which reaches the
+knee and stops at 53.3 kDN.
+
+### 2.6 Free laws wander where the data don't constrain them
+
+In the non-saturating static fit, for 45 kDN next to 18 kDN, the one-row law moves 332 DN while the
+two-row law moves -1156 DN in the opposite direction. The lamp slit edge says the two-row term is
+consistent with zero (Section 3.2). The fit found a combination that matches reads, not the physics.
+
+---
+
+## 3. New evidence from this session
+
+### 3.1 Lamp ramps give the own response directly
+
+The exposures are NRS_LAMP, SUB512, PRISM, NRSRAPID, with all MSA shutters closed:
+
+| Lamp | Groups x integrations | Programs (year) | Rate in the lit columns |
+|---|---|---|---|
+| FLAT5 | 110 x 10 | 6647 (2024), 9275 (2025), 12554 (2026) | about 0.44 kDN/group, reaching 46 kDN |
+| FLAT4 | 2 x 500 | 1123, 1486 (2022), 4458 (2023), 6647, 9275, 12554 | up to about 25 kDN/group, reaching 50 kDN |
+
+Rows 8-21 are lit nearly uniformly, with sharp edges. I read this as the image of the S1600A1 fixed
+slit; the headers don't name the slit. In uniform light, what a pixel gives to its neighbours it
+gets back, so the ramp shows the own response alone.
+
+![Own response from the lamps against the CRDS files](validation/prism_multi/doc/brainstorm/fig_own_curve.png)
+
+*Figure 2. Left: recorded over linear counts in uniform light. Right: the test at stellar rates,
+as predicted minus measured ratio of the two FLAT4 reads, using the 2025 exposure.*
+
+- **Slope.** About -0.006 per kDN from 6 to 38 kDN in all three epochs. CRDS 0024 gives -0.005 to
+  -0.008, and 0022 gives -0.0034 to -0.0041. The stellar core has -0.007, so sharing adds only about
+  -0.001, not the -0.0035 we inferred.
+- **Repeatability.** The three epochs agree to better than 1e-3 in recorded/linear below 46 kDN
+  (spread 1-7e-4).
+- **Rate.** The curve from the slow lamp predicts the fast lamp to within 0.4% up to a second read of
+  50 kDN, a factor of about 50 in rate. CRDS 0024 is off by up to 1%, and 0022 by up to 3.7%. A joint
+  fit should absorb the remaining 0.3%, unless it is a real rate effect (E4).
+- **0024 at low charge.** The lamp doesn't show 0024's extra curvature below 10 kDN. The two differ
+  by about 2% at 10 kDN.
+- **Per-pixel differences.** Slope deviations repeat between epochs at r = 0.17 below 20 kDN (mostly
+  noise) and r = 0.50 above 20 kDN. That matches the earlier finding that pixel differences are real
+  only at high charge. The sd is about 0.001 per kDN above 20 kDN.
+
+### 3.2 The slit edge is a clean sharing experiment
+
+At the slit edge, a bright row sits next to a faint one, with no full pixels and with the own curve
+known. Taking the own curve out shows charge moving across the edge as the ramp fills.
+
+![Charge moved across the slit edges](validation/prism_multi/doc/brainstorm/fig_slit_edge.png)
+
+*Figure 3. Change in linearised rate from early to late in the ramp, per row, against a law with one
+coefficient.*
+
+The law is the integrated brighter-fatter form, the same as the difference-driven sharing proposed
+in the progress report:
+
+```
+dA_pq/dt = a (Q_p - Q_q) (lambda_p + lambda_q)/2     integrates to     A_pq = (a/4)(Q_p^2 - Q_q^2)
+S_p = Q_p - sum_q A_pq                               X_p = g(S_p), with g the lamp curve
+```
+
+- a = (2.10 +- 0.16)e-6 per DN between adjacent rows.
+- The two-row coefficient is (-0.04 +- 0.09)e-6, consistent with zero.
+- The residual is 1.24 DN/group, against 4.11 without sharing.
+- Interpreted as a change in effective pixel area, this is about 1.5e-6 per electron, roughly 5x the
+  2.9e-7 that Choi & Hirata measured on an H4RG-10. It is a different detector and my conversion is
+  rough, so I would not lean on that comparison yet.
+
+**Test with nothing fitted to any star.** I took the mean 0024 curve plus this one coefficient, with
+the light map from read 0 only, and compared the response with real WASP-39 data, in reads before the
+hand-off across columns 40-205 (using 0024 here rather than the lamp curve did slightly better):
+
+| Read | Bright pixels, no sharing | Bright pixels, with sharing | Faint pixels, no sharing | Faint pixels, with sharing |
+|---|---|---|---|---|
+| 0 | 1.003 | 1.002 | 1.026 | 1.015 |
+| 1 | 1.008 | 0.996 | 1.054 | 0.996 |
+| 2 | 1.008 | 1.012 | 1.100 | 0.972 |
+| 3 | 0.965 | 1.000 | 1.189 | 0.975 |
+| 4 | 0.952 | 1.016 | 1.195 | 0.926 |
+
+The statistical errors are 0.001-0.005. This uses one lamp-measured number and is at least as good as
+any fitted model we have on bright-pixel response, though over a wider window than Section 2.3. Faint
+pixels are still off by up to 7%, but they carry little weight.
+
+The same law predicts absolute ramps on the five non-saturating visits to 0.6-1.0% of the increment
+(lamp curve), against 2.3-3.1% with no sharing. The fitted static map does better in absolute terms
+(0.13-0.9%, with a slightly different selection of reads), which fits Section 2.2: it was trained on
+absolute ramps, with about 1750 parameters.
+
+The mean depth is a strong lever on a. Mean depth minus SOSS goes from +252 ppm at a = 0 to -24 ppm
+at the lamp value and -387 ppm at a = 3e-6. So the lamp's uncertainty alone is worth about +-50 ppm
+in the mean. That landing near zero is encouraging but not decisive.
+
+### 3.3 Charge is conserved until a pixel fills
+
+This is the most useful result. Sum each column over rows, through the lamp curve, and look at the
+rate per read.
+
+![Column-sum rate per read, raw and through the lamp curve](validation/prism_multi/doc/brainstorm/fig_conservation.png)
+
+*Figure 4. Dashed: raw counts. Solid: through the lamp curve. The first read's small offset is a
+per-visit first-read effect.*
+
+- **No pixel fills:** from read 1 on, the linearised rate is flat to about 0.1-0.3% in all 10 visits
+  (WASP-39, HATS-72, TOI-4010, WASP-103, TRAPPIST-1, Teegarden's star, LP 791-18, PH2, TOI-3714,
+  Kepler-167). The raw rate falls by 7-12% in the same reads.
+- **A pixel fills:** the rate stays flat until the read where a pixel reaches its plateau, then
+  drops. For WASP-39 it goes 1.006, 1.000, 0.930, 0.842; for TRAPPIST-1 it goes 1.005, 1.005, 1.005,
+  0.963.
+
+So:
+
+1. The own curve is right to this level, using a curve measured with no star at all. It also holds
+   across these columns (60-175, about 0.75-2.5 um), which suggests it depends little on wavelength.
+2. Before the first fill, sharing moves charge but loses none.
+3. Below the first fill, nothing else is missing: no unrecorded fraction is needed beyond the own
+   curve.
+4. Real loss starts only with a fill. A rough fit gives about 0.28 of the light of a full pixel lost,
+   though that fit describes the data poorly (Section 3.6), and the lamp curve is extrapolated above
+   about 50 kDN.
+
+**Ross 458C shows the same thing at the knee, resolved in time.** The core reaches 53.3 kDN. Row 15
+gives up 114 DN/group, rows 14 and 16 gain 100 DN/group, and the window total falls by only 20 of 2600
+DN/group, or 0.8%.
+
+![Ross 458C knee resolved in time](validation/prism_multi/doc/brainstorm/fig_ross.png)
+
+*Figure 5. Ross 458C, 300 groups, about 0.3 kDN per group. Left: one column. Right: summed over 26
+columns.*
+
+This dataset is also the first I know of that can isolate horizontal transfer. Its spectral peak is
+only a few columns wide, so a bright pixel has a pixel at half its rate beside it in the same row. It
+also lands on the same columns as WASP-39's core, and the second exposure puts the trace on row 19.
+
+### 3.4 The simplest estimator is already limited by noise
+
+The recipe is: linearise every pixel, sum rows 10-20, use the reset as a zero point, and stop at the
+first read where the column or a neighbouring column has a pixel above a limit. No sharing law is
+involved, because transfers cancel in the sum. Jitter across the dispersion cancels for the same
+reason.
+
+![Depth minus SOSS for three estimators](validation/prism_multi/doc/brainstorm/fig_depths.png)
+
+*Figure 6. Flat-bottom test: 3000 integrations, median ramps, line baseline. SOSS is scaled to the
+flat bottom with its own limb darkening.*
+
+All in ppm per 0.04 um bin:
+
+| Estimator | 0.6-2.08 um mean / rms | 1.0-1.5 um mean / rms | Noise |
+|---|---|---|---|
+| Cut, slopes only (the usual ramp fit) | -198 / 214 | -310 / 261 | 180-190 |
+| Cut, reset as zero point | -37 / 122 | -88 / 109 | 105-155 |
+| Column sum, reads below 50 kDN | -67 / 112 | -60 / 97 | 84-160 |
+| Column sum, reads below 53 kDN | -78 / 131 | -57 / 78 | 82-156 |
+
+Noise comes from comparing the two halves of the flat bottom. It is lower toward 1.0-1.5 um. For the
+two cut rows it was measured over 1.0-1.7 um rather than 1.0-1.5 um.
+
+- Using a per-pixel 0024 curve instead of one mean curve doesn't help at this noise level.
+- The test bottoms out at the noise, so it can't yet say whether per-pixel terms matter.
+- For comparison, the pipeline group cut (full light curves, slopes only) scatters 154-183 ppm about a
+  smooth trend, where its errors predict 61 ppm. That excess is about the same size as the systematic
+  I find for slopes only below, so I think the slopes-only ramp fit is causing most of it.
+
+**Projected noise for full light curves.** The slopes-only cut has 47-50 ppm in full light curves and
+about 185 ppm in this test. The same ratio applied to the column sum gives about 20-40 ppm per 0.04 um
+bin. This is a projection; E1 measures it.
+
+### 3.5 Why the reset as a zero point matters
+
+The reset fixes where the ramp starts. Using it does two things:
+
+- **Less noise.** A pixel with two usable reads collects twice the photons from the reset as between
+  the reads. Measured on column sums per block, the noise falls by 1.85x (WASP-39, read 1), 1.66x
+  (TRAPPIST-1, read 1) and 1.22x (TRAPPIST-1, read 4). Reset noise (about 28 DN) is small next to
+  photon noise in bright columns.
+- **Less systematic error.** With slopes only, everything rests on the last read, where the curve is
+  least certain. With the zero point, a line through the origin gives high-charge reads less leverage.
+  Comparing the two halves of the flat bottom, their shared residual is 153-215 ppm for slopes only and
+  16-72 ppm with the zero point. By my estimate, shared noise alone (baseline and SOSS) gives about
+  60-100 ppm, so I see no detector systematic left in the zero-point version at this sensitivity.
+
+Faint columns need care, since reset noise matters there and the bias drifts by about 1 DN per visit.
+The right form is a generalized least-squares ramp fit that treats the reset as one more read with 28
+DN of noise. This could help all few-group PRISM time series, not only saturated ones.
+
+### 3.6 What later reads are worth, and what didn't work
+
+**Noise gains in photon-count terms**, using reads before a pixel in the column or its neighbours passes
+53 kDN:
+
+| Visit (groups) | Band (um) | Reads usable | Gain from the zero point | Further gain from all reads |
+|---|---|---|---|---|
+| WASP-39 (5) | 1.0-1.3 | 2 | 1.45 | 1.40 |
+| WASP-39 (5) | 1.3-1.6 | 2 | 1.36 | 1.32 |
+| WASP-39 (5) | 1.6-1.85 | 3 | 1.21 | 1.16 |
+| TRAPPIST-1 (5) | 1.0-1.3 | 4 | 1.19 | 1.12 |
+| TRAPPIST-1 (5) | 1.3-1.6 | 5 | 1.15 | 1.03 |
+| TRAPPIST-1 (5) | 1.6-1.85 | 4 | 1.15 | 1.04 |
+| WASP-103 (5) | 1.0-1.3 | 3 | 1.24 | 1.21 |
+| HATS-72 (3) | 1.0-1.3 | 1 | 2.34 | 1.39 |
+| Teegarden's star (7) | 1.0-1.3 | 5 | 1.13 | 1.15 |
+
+22 of the 27 TRAPPIST-1 visits have 5 groups. I didn't measure a 6-group visit; I expect about 1.2 for
+the last column there. Reads after a fill also have extra leverage, because of the amplification in
+Section 2.1. In the 13-column test that took the noise from 107 to 55 ppm, so 1.40 can understate the
+gain for WASP-39, if the response were known to better than 1%.
+
+**Things I tested that failed:**
+
+| Idea | Result (depth rms in saturated bins) |
+|---|---|
+| Model-free slope at each read, per pixel | 800-2000 ppm |
+| Same, on the linearised column sum, all reads | 700-1700 ppm |
+| One-parameter loss after a fill, with fill times from the data | 700-1800 ppm; increments still off by 4.5-5.7% |
+| Soft-weighting later reads with current fits | No gain unless their response is good to about 1% |
+
+Slopes over one group are too coarse near a kink. Reads after a fill need something better than
+interpolation.
+
+**Smaller findings:**
+
+- **Inter-pixel capacitance has never been in our models.** The hot pixel at (21,130) gives 0.57% per
+  horizontal neighbour (0.59, 0.57, 0.56 in the three cleanest visits; the vertical value is
+  contaminated by the trace wing). If the vertical value is similar, that is about 4% of the signal of a
+  faint pixel next to a bright one. Its share also stops growing when the bright pixel fills.
+- **The plateau does not depend on rate.** It shifts by -8 DN per e-fold in rate (156 pixel-visits, over
+  a factor of only about 2.5 in rate). If a forward-biased diode set the plateau, I would expect hundreds
+  of DN per e-fold (kT/q is about 3.4 mV at 40 K; I assumed about 6 uV/DN). So the 1.1 kDN refusal scale
+  should not be read as a diode turn-on. Yet the neighbour's kink and the core's plateau coincide to about
+  0.03 group in column 106. What sets the plateau is an open question.
+- **Pointing jitter is a second perturbation with high signal.** In blocks of 20 integrations, the first
+  mode changes rows 14 and 16 by about +-0.5% with opposite signs. That is a test of the response to
+  moving light, comparable in total signal to the transit. It exists even in visits with no transit.
+- **Long-range charge.** A 2026 SPHEREx paper (Fazar et al.) speculates that saturated pixels are forward
+  biased and glow like an LED, reaching tens to hundreds of pixels. They say this hasn't been tested in the
+  lab. It may bear on where our lost fraction goes; E12 is a cheap look.
+
+### 3.7 How far to trust all this
+
+- The flat-bottom tests use one visit and bottom out at 100-150 ppm per bin. "Limited by noise" means no
+  systematic is visible at that level, not that none exists at 30 ppm.
+- The pixel-level comparisons with existing fits use 6 bins.
+- The depth means rest on scaling SOSS by its limb darkening, which I did approximately. Treat means below
+  about 100 ppm as unresolved.
+- I measured the slow lamp curve only where the lamp is bright: columns 118-194, or 1.44-2.76 um. WASP-39's core
+  reaches down to about 0.7 um and TRAPPIST-1's to about 1.05 um, and absorption depth changes with wavelength.
+  The fast lamp and Figure 4 reach shorter wavelengths, and E4 and E5 check this directly.
+- The lamp curve is measured to 46 kDN slowly and to 50 kDN fast. Anything above that is extrapolated.
+- TRAPPIST-1 hasn't been tested with any of this. Conservation holds there, but I have computed no depths.
+- SOSS has its own limit: 39 ppm per bin, and our pipeline PRISM-SOSS offset at 2.06-2.84 um is +156 ppm
+  where Carter & May report -10 +- 27 ppm. That needs understanding before we quote tens of ppm on WASP-39.
+
+---
+
+## 4. How to judge models from now on
+
+Absolute predictive error stays useful, but it can't be the deciding metric (Section 2.2). I propose this
+order:
+
+1. **Scatter against noise.** Depth scatter about a smooth curve, divided by noise measured from independent
+   halves of the data. A value near 1 means no visible systematic.
+2. **Consistency without any truth.** Within a column, the depth from each read and each row should agree once
+   the response is applied. This needs no SOSS and covers every visit with a transit.
+3. **Repeatability.** The same planet across visits (27 TRAPPIST-1 visits; WASP-19 twice; TOI-4010 three times).
+4. **SOSS, last,** for WASP-39 only, in wide bins as well as 0.04 um, since SOSS noise limits it at about 55 ppm per
+   0.04 um bin in the difference.
+5. **Absolute prediction on held-out integrations and visits,** as you set it, for any pixel-level model.
+
+Fit on absolute ramps with a robust loss and on the response together. Hold out columns and visits for the response
+too.
+
+---
+
+## 5. The top models
+
+Listed by what I expect them to deliver for the effort. The odds are my judgement, not measurements.
+
+### Model A: conservation estimator (linearise and sum)
+
+**Picture.** Charge moves between rows but isn't lost until a pixel fills, so count all of it. Pass each pixel
+through the lamp curve to undo its own response, then add the rows. Before the first fill, the sum tracks the light
+collected so far, to the 0.1-0.3% measured in Section 3.3.
+
+```
+C_c(t_k) = sum_r L(X_r,c,k)  =  Lambda_c * t_k     (reads before the first fill in the column)
+depth_c  = 1 - Lambda_c,in / Lambda_c,out           (line through the reset)
+```
+
+- **Free parameters:** none beyond the lamp curve, plus the choice of the read limit.
+- **Why it's first:** it needs no sharing law, jitter cancels, and it works per integration, so it can replace ramp
+  fitting in these columns.
+- **What it can't do:** use the reads after a fill.
+
+### Model B: lamp-anchored pixel law
+
+**Picture.** The same physics at pixel level, for when a column sum isn't enough. Each pixel has its own curve from
+the lamp; charge crosses each boundary in proportion to the charge difference and the light there; then capacitive
+coupling copies a little of each signal to its neighbours.
+
+```
+S_p = Q_p - (a/4) sum_q (Q_p^2 - Q_q^2)     X_p = g_p(S_p)     X_p -> X_p + alpha sum_q (X_q - X_p)
+```
+
+- **Free parameters:** none fitted to stellar ramps. a comes from the slit edge, alpha from hot pixels, and a per-pixel
+  high-charge term from the lamps and CRDS.
+- **What it adds to A:** optimal row weights, pixel reads beyond the column limit, jitter modelling, a meaningful
+  ramp prediction test, and the starting state for Model C.
+- **Rule:** nothing in this model is fitted to stars until it fails a test that says what to add.
+
+### Model C: one transport law from first electron to full well
+
+**Picture.** A photo-electron wanders above the junctions until one captures it. A junction captures less well as it
+fills, and not at all when full. A little charge recombines on the way.
+
+- Early on, this gives brighter-fatter: the emptier neighbour captures slightly more.
+- Near full, it gives refusal.
+- Once full, the pixel is a wall. Charge walks past it to the nearest pixel with room. It can walk along a saturated
+  row, and it spills horizontally wherever a neighbour in the row has room, as you ruled there must be.
+- The further it walks, the more recombines, so loss grows with cluster size. The halo is the tail of the walk.
+
+```
+n = (D + diag(sigma(Q)) + beta)^-1 lambda     (D: hopping between neighbours)
+dQ_p/dt = sigma(Q_p) n_p                       X_p = r(Q_p)
+```
+
+- **Free parameters:** about 4-7 global numbers: reach, sigma near full (2-3), beta, perhaps a glow term. The read-out
+  r(Q) is fixed so that uniform light reproduces the lamp curve, and the slope of sigma is fixed so that the slit edge
+  gives the measured a.
+- **Fits:** no per-pixel parameters. Light comes from the early reads, so it can't absorb misfit.
+- **Why it's attractive:** it replaces sharing fractions, the spill split, walls, room weights and the halo with one
+  mechanism, and each of those was added because a fit needed it. The solver machinery already exists.
+- **Limit:** it can only be pinned down where the data constrain it, which is the point of E9 and E19.
+
+### Model D: empirical column response after a fill
+
+**Picture.** In linearised column sums, the rate after a fill is the full rate minus a loss that depends on which rows
+are full. The transit measures that rate at each read directly, since y_k / (d t_k) is the slope. Take d from the reads
+before the fill in the same column, then learn the loss as a function of fill state across columns and visits.
+
+- **Free parameters:** 5-10. The one-parameter version failed, so this needs more than a constant.
+- **Appeal:** it's cheap, needs no truth, and targets exactly what the depth needs.
+- **Risk:** the loss may depend on sub-group timing that no low-dimensional state captures.
+
+### Model E: learned flux (only if C shows the structure is right but the form is wrong)
+
+**Picture.** Keep the structure: a time-stepped flow with conserving pair fluxes and a local loss. Replace sigma and the
+hop law with small neural networks of (Q_p, Q_q, lambda_p, lambda_q), trained on absolute ramps, response and jitter
+across all public visits.
+
+- **Risk:** like the static map, it can fit reads and get slopes wrong unless the response is in the loss.
+- **Needs:** many more visits, and GPUs.
+
+### Model F: device simulation (low priority)
+
+**Picture.** A 3-D drift-diffusion simulation of a small pixel patch gives the true form of sigma(Q) and the spill
+kernel. It's useful only if Model C's functional form is in dispute. As far as I know the layer structure isn't public,
+so the results would still need calibrating to the data.
+
+### My odds
+
+| Outcome | Odds |
+|---|---|
+| A reaches scatter near noise on WASP-39 in full light curves (at most 60-80 ppm per 0.04 um bin, against 154-183 now) | 65% |
+| A reaches at most 50 ppm per 0.04 um bin against SOSS | 35%, limited partly by SOSS itself |
+| A reaches about 30 ppm in 0.2 um bins | 60% |
+| A (or A + B) meets the response requirement for TRAPPIST-1 (about 0.5%) | 70-75% |
+| C reaches about 1% response after a fill with current data | 25-35% |
+| C reaches about 1% with the Ross 458C knee and new lamp data | about 50% |
+| D reaches about 1% response after a fill | 20-25% |
+| E beats C, given enough data and GPU time | 30-40% |
+
+---
+
+## 6. Experiments
+
+Costs are for this laptop (8 GB RAM, about 5.6 GB of free disk) unless stated. Development time is separate. Cost
+estimates for the larger experiments are rough.
+
+| ID | Experiment | Tests | CPU/GPU | Disk |
+|---|---|---|---|---|
+| E1 | Full light curves, WASP-39 | A | < 1 CPU-h | none |
+| E2 | TRAPPIST-1: 4 visits, then 27 | A | ~1 CPU-h, then ~2 h | then ~3 GB |
+| E3 | Read and row consistency across visits | A, B | ~1 CPU-h | none |
+| E4 | Final lamp curve | A, B | minutes | ~170 MB |
+| E5 | Final sharing law and capacitance | B | minutes | none |
+| E6 | Noise correlations in the flats | B | minutes | none |
+| E7 | Jitter as a response test | B, C | minutes per visit | none |
+| E8 | Pixel law through to depths | B | 1-2 CPU-h | none |
+| E9 | Ross 458C knee; survey of long ramps | B, C | < 1 CPU-h | 1.5 GB per segment, transient |
+| E10 | Transport model | C | hours to overnight | none |
+| E11 | Empirical response after a fill | D | < 1 CPU-h | none |
+| E12 | Far-field charge | C | minutes | none |
+| E13 | Reduce all public SUB512 visits | all | ~10 CPU-h | ~1 TB transient, ~18 GB kept |
+| E14 | Cosmic-ray charge steps | B, C | 50-100 core-h | ~10 GB per visit, transient |
+| E15 | Transport fit on all saturated columns | C | 100-500 core-h or ~10 GPU-h per fit | ~20 GB |
+| E16 | Learned flux | E | 400-1000 GPU-h | ~20 GB |
+| E17 | Posterior and depth covariance | C | ~80 GPU-h or ~1000 core-h | small |
+| E18 | Device simulation | F | 1e4-1e5 core-h, plus a licence | ~100 GB |
+| E19 | Lamp calibration request | B, C | JWST internal time, tens of minutes | small |
+
+### Tier 0: do now (hours)
+
+**E1. Full light curves with the conservation estimator, WASP-39.**
+
+- **Question:** does the column sum stay near noise once noise is 3-5x lower?
+- **How:** for each block, compute the column sums through the lamp curve at the allowed reads. Fit a line through the
+  reset in generalized least squares, treating the reset as a read with 28 DN of noise. Fit the light curves as in
+  `validation/wasp39/wasp39_spectrum.py`, with the orbit fixed and the same limb-darkening treatment as the SOSS fits.
+  Start from `validation/prism_multi/brainstorm/check_colsum_lin.py`. Scan the read limit (46, 50, 53 kDN).
+- **Also check:** the PRISM-SOSS level at 2.06-2.84 um (the +156 ppm).
+- **Pass:** scatter about a smooth curve at most 1.3x the noise; noise at most 40 ppm per 0.04 um bin in 1.0-1.5 um.
+- **Fail:** scatter stays near 150 ppm. Then look at baselines, limb darkening and bias drift before any detector term.
+
+**E2. TRAPPIST-1.**
+
+- **Question:** is the method good enough for the actual goal?
+- **How:** run E1 on 1331 o001-o003 and o104. Compare the saturated and unsaturated bands for a break in the spectrum,
+  and compare visits of the same planet. Then reduce the other 23 visits. MAST also lists TRAPPIST-1 in SUB512S (program
+  2420), which is not in our survey table and reads faster.
+- **Disk warning:** the fetch script stops below 4 GB free, and the compact ramps need about 3 GB, so this needs space
+  freed or the other machine.
+- **Pass:** no break at the band edge; visit-to-visit scatter consistent with the noise.
+
+**E3. Consistency without truth.**
+
+- **Question:** do reads and rows agree within a column, in every visit with a usable transit?
+- **How:** for the column sum, depth per read. For pixel laws, depth per row and read.
+- **Why:** this metric covers visits with no SOSS, and it finds where the response breaks.
+
+**E4. Final lamp curve.**
+
+- **How:** a joint fit of FLAT5 (0-46 kDN) and FLAT4 (to 50 kDN) from all epochs, with the first-read offset free. Then
+  check against time (2022-2026) and against wavelength (split by column).
+- **Pass:** a single curve to about 0.1%.
+- **Fail:** a wavelength dependence would mean the star's own spectrum matters, and the curve must depend on column.
+
+**E5. Final sharing law and capacitance.**
+
+- **How:** slit edges against wavelength, against rate (the FLAT4 edges reach stellar rates) and against the charge
+  difference. Capacitance from all hot pixels, with the trace wing subtracted, for a vertical value.
+- **Fail:** if a differs much between the fast and slow lamps, the law isn't purely charge-driven, and that needs rethinking.
+
+### Tier 1: this week and next
+
+**E6. Noise correlations in the flats.**
+
+- **Question:** does an independent measurement give the same a?
+- **How:** FLAT4 has 500 integrations at stellar rates. Remove the lamp's flicker first (it dominates the correlation
+  now), then measure variance and neighbour covariance against charge, following Hirata & Choi. Variance separates
+  read-out non-linearity from lost charge, and it was already falling with charge in `prism_noise.py`.
+- **Pass:** a within about 20% of the slit-edge value.
+
+**E7. Jitter as a response test.**
+
+- **How:** extract modes from block-to-block changes. Use read 0's pattern as the light perturbation, propagate it through
+  the model, and compare with later reads.
+- **Why:** it tests the response next to full pixels without any transit, including where a full pixel's light goes.
+
+**E8. Pixel law through to depths.**
+
+- **Question:** does pixel-level modelling beat the column sum, and by how much?
+- **How:** apply Model B with optimal row weights and with reads beyond the column limit. As a fair test of the free laws,
+  compare the response of the static fit in its own domain, on the TOI-3714 and TOI-3984 transits.
+- **Stop if:** it can't beat A by about 10-20% in noise without added scatter.
+
+**E9. Knee resolved, and a survey.**
+
+- **How:** reduce all 6 Ross 458C segments (1.5 GB each, cropped and deleted one at a time). Measure the refusal curve at
+  0.3 kDN sampling, where the charge goes, horizontal against vertical, and how far it reaches. Then survey which long
+  ramps pass full well: fixed-slit calibrators in SUB512 (340, 250 and 160 groups exist) and lamp exposures in any
+  subarray, including full frame.
+- **Why:** this is the only way to constrain the hand-off with current data.
+
+**E10. Transport model.**
+
+- **How:** replace `rate` in `prism_share_model.simulate` with Model C. Use the window of columns 100-112 and about 8
+  visits. Fit about 6 parameters with light from early reads, on absolute ramps plus the response on flat-bottom data. Hold
+  out columns and visits.
+- **Pass:** response within about 1% per state after a fill on held-out columns; it reproduces the Ross 458C knee.
+- **Stop if:** response errors stay above 3%, or parameters drift between visits, after about 2 weeks. Then drop reads after
+  a fill unless E19 data arrive.
+
+**E11. Empirical response after a fill.**
+
+- **How:** fit the loss against fill state on half the columns, and predict the rest and other visits. Extend
+  `check_colsum_loss.py`.
+- **Stop if:** increments remain off by more than 1%.
+
+**E12. Far-field charge.**
+
+- **How:** in far rows and columns, compare late-read excess across visits against the number of full pixels. Look for a
+  pedestal that follows the fill time, as the SPHEREx glow idea predicts.
+
+### Tier 2: if you have the machine
+
+These are worth doing only after Tier 0 and Tier 1 say so, except E13, which is cheap on a larger machine and helps everything.
+
+**E13. Reduce all public SUB512 visits.** There are 129 exposures in the survey table. It takes about 1 minute per segment and
+needs network and disk rather than CPU, so a few parallel streams are enough. It gives a full-scale test of E3 and a data set
+for E16.
+
+**E14. Cosmic-ray charge steps.** A cosmic ray adds charge to a pixel mid-ramp without changing the light. Stacking events
+measures how a pixel and its neighbours respond to stored charge alone, separating stored charge from accumulated light. It
+needs raw integrations, and I estimate hundreds of usable events per visit on the trace.
+
+**E15. Transport fit on all saturated columns.** The same as E10, on all columns and visits. The dense solve must become sparse.
+Run it only if E10 passes.
+
+**E16. Learned flux.** Model E on all visits: roughly 20 GPU-hours per configuration and 20-50 configurations, so tens of GPUs
+for a day or two. Run it only if E10 shows the structure works but its form limits the response. Without the response in the
+loss, it will repeat the static map's failure.
+
+**E17. Posterior and depth covariance.** HMC over the few global parameters with light solved in an inner step, for an honest
+covariance between bins. It's needed for a publishable error budget if Models B or C are used. With A, propagating the lamp-curve
+uncertainty is enough and takes minutes.
+
+**E18. Device simulation.** Only if the form of sigma(Q) is disputed after E9 and E19.
+
+### Non-computing
+
+**E19. Lamp calibration request.** This is what I would ask for if I could ask for only one thing:
+
+- **FLAT5, 200-260 groups (10 integrations).** The existing monitoring ramp stops at 46 kDN. Going on to about 250 groups passes
+  full well at 0.44 kDN per group, in uniform light, with a sharp edge next to dark rows. That resolves the hand-off in the simplest
+  geometry there is, which no data do today.
+- **FLAT4, 6-10 groups (100-200 integrations).** The same at stellar rates, which tests whether the hand-off depends on rate.
+
+It uses no target and adds only tens of minutes to a monitoring program that already exists. Persistence after long saturation is
+for the NIRSpec team to judge. Whether this is possible is your call; I can't assess the access.
+
+---
+
+## 7. Recommended order and decision points
+
+1. **E1, then E2 (1-2 days).** This is the decision that matters most.
+   - *If they pass:* you have a TRAPPIST-1 reduction and a WASP-39 proof of concept that rest on physics measured off-sky. Reads after a
+     fill become an optional gain, not a requirement.
+   - *If they fail:* the flat-bottom test misled us. Find out why before building anything else.
+2. **E3, E4, E5 (days).** These harden Model A and measure its limits. Run them alongside step 1.
+3. **E6, E7, E8 (1-2 weeks).** Decide whether Model B adds enough to keep.
+4. **E9 and E19, then E10 and E11.** Decide on reads after a fill. For WASP-39, the gain is about 1.3-1.4x in photon terms, possibly more
+   with leverage. For TRAPPIST-1, it's about 1.1x.
+5. **Tier 2** only as those results call for it.
+
+### What I would stop doing
+
+- Ranking models by absolute chi2, or by absolute prediction alone.
+- Fitting the own curve to stars below about 46 kDN. The lamps measure it.
+- Per-pixel sharing, and free 2-D pair laws. Both can absorb misfit and both have the wrong response.
+- Fitting free per-pixel light in transit. Use one depth per column.
+- Using 17-visit global fits with thousands of parameters as the inner loop of model development.
+- Using slopes-only ramp fits for few-group time series in bright columns.
+- Reading "lost charge" from raw column sums. Most of it was the own curve.
+
+---
+
+## 8. What would change my mind
+
+- E1 shows scatter well above noise in full light curves. Then conservation is not the whole story at the level we care about.
+- The lamp curve depends on wavelength beyond about 0.2% (E4). Then it can't be transferred to stars this simply.
+- TRAPPIST-1 shows a break at the band edge (E2). Then its lower flux, or its spectrum, brings in something I haven't seen.
+- The slit-edge a differs a lot from the noise-based a (E6) or between lamps (E5). Then the sharing law is not what I think it is.
+- E9 shows charge escaping far beyond the window at the knee. Then a column sum needs a wider aperture or a far-field term.
+
+---
+
+## Appendix: checks and references
+
+Everything is in `validation/prism_multi/brainstorm/`. From `validation/`, `prism_multi/brainstorm/run_all.sh` reruns all but the
+Ross 458C download in under 10 minutes once the lamp files are in place, and writes logs to `runs/prism_multi/brainstorm/logs/`. `make_figures.py` makes the figures.
+I reran everything from that location and got the same numbers.
+
+| Script (`check_*.py`) | What it does |
+|---|---|
+| `depthmap` | Recorded depth per row and group, data only (Figure 1) |
+| `differential`, `classes`, `soft`, `colsum` | Response of the stage 2, stage 6 and static fits (Sections 2.2, 2.3) |
+| `static_nonsat`, `laws` | Static laws without spill; the shape of the free laws (Sections 2.2, 2.6) |
+| `lamp`, `lamp2`, `lamp_law`, `flat4`, `flat4_rate` | Lamp curves against CRDS and against rate (Section 3.1) |
+| `lamp_edge`, `lamp_test`, `lamp_abs` | Slit-edge law and its zero-parameter test on stars (Section 3.2) |
+| `conservation` | Linearised column-sum rate per read, all visits (Section 3.3) |
+| `longramps`, `ross`, `ross2` | Long ramps; Ross 458C (Sections 2.5, 3.3) |
+| `colsum_lin`, `cut_split`, `cutfull` | The estimators against SOSS; noise from halves (Sections 3.4, 3.5) |
+| `misc`, `prize` | Zero-point noise, plateau against rate, hot pixel; gains per visit (Sections 3.5, 3.6) |
+| `stretch_pixel`, `colsum_loss` | The failed model-free and one-parameter attempts (Section 3.6) |
+| `jitter` | Block-to-block modes (Section 3.6) |
+
+Downloads: three FLAT5 and one FLAT4 exposure (about 140 MB, kept in `runs/prism_multi/brainstorm/lamp`), six small rate files, and one
+Ross 458C segment from each exposure (cropped to about 1 MB, raw files deleted). Nothing is pushed.
+
+**References**
+
+- Hirata & Choi 2020, flat auto-correlations: [arXiv:1906.01846](https://arxiv.org/abs/1906.01846)
+- Choi & Hirata 2020, H4RG-10 analysis (the 2.87e-7 figure): [arXiv:1906.01847](https://arxiv.org/abs/1906.01847)
+- Freudenburg et al. 2020, Fourier treatment: [arXiv:2003.05978](https://arxiv.org/abs/2003.05978)
+- Zengilowski et al. 2021, blooming in H2RG arrays (more than 60% of the photocurrent shared): [JATIS 7, 026002](https://ui.adsabs.harvard.edu/abs/2021JATIS...7b6002Z)
+- Fazar et al. 2026, SPHEREx artifacts (forward-bias glow, speculative): [arXiv:2608.09862](https://arxiv.org/abs/2608.09862)
+- Sarkar et al. 2024, JexoPipe, WASP-39 b (grows saturation flags, calls the region tentative): [arXiv:2405.06737](https://arxiv.org/abs/2405.06737)
+- A March 2026 A&A comparison of six PRISM reductions looks relevant, but I could not open it: [doi:10.1051/0004-6361/202558193](https://www.aanda.org/10.1051/0004-6361/202558193)
