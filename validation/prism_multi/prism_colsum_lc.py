@@ -38,7 +38,8 @@ VISITS = {'wasp39': 'wasp39_04101', 'trappist1a': 'trappist1_1331o001_04101',
           'kepler51': 'kepler51_04101', 'lp791': 'lp791_04101', 'ph2a': 'ph2_04101',
           'wasp6': 'wasp6_04101', 'wasp19a': 'wasp19a_04101', 'wasp19b': 'wasp19b_04102',
           'toi4010': 'toi4010_04102', 'toi4010b': 'toi4010b_04102', 'toi4010c': 'toi4010c_04102'}
-PERIODS = {'wasp103': 0.92554, 'hats72': 7.3279, 'toi3714': 2.1548, 'toi3984': 4.3533,
+PERIODS = {'trappist1a': 10., 'trappist1b': 10., 'trappist1c': 10., 'trappist1d': 10.,
+           'wasp103': 0.92554, 'hats72': 7.3279, 'toi3714': 2.1548, 'toi3984': 4.3533,
            'kepler51': 45.155, 'lp791': 4.9899, 'ph2a': 282.5, 'wasp6': 3.36101, 'wasp19a': 0.78884,
            'wasp19b': 0.78884, 'toi4010': 1.3483, 'toi4010b': 1.3483, 'toi4010c': 1.3483}
 
@@ -111,7 +112,23 @@ def read_weights(mean_sum, allowed, n_rows, sigma_reset):
     return w, var
 
 
-def column_fluxes(ramps, rows, cols, center, half_rows, xmax, sigma_reset, linearise):
+def remove_zero_drift(sums, peak, cols, smooth=41):
+    """Remove the slow drift of the zero level through a visit from all reads. In columns that never
+    approach full, a line through reads 1+ extrapolated to the reset moves with an additive offset but
+    not with the light. sums: (blocks, reads, cols); peak: top counts per column at the last read."""
+    from scipy.ndimage import median_filter
+    k_reads = sums.shape[1]
+    tt = np.arange(2, k_reads + 1.)
+    design = np.stack([tt, np.ones(k_reads - 1)], 1)
+    sel = (peak < 35e3) & (peak > 3e3) & (cols > 30)
+    icpt = np.einsum('rk,bkc->brc', np.linalg.pinv(design), sums[:, 1:][:, :, sel])[:, 1]
+    z = np.median(icpt - np.median(icpt, axis=0), axis=1)
+    z = median_filter(z, smooth, mode='nearest')
+    return sums - z[:, None, None]
+
+
+def column_fluxes(ramps, rows, cols, center, half_rows, xmax, sigma_reset, linearise,
+                  zero_correct=True):
     """Light per block and column from the linearised sums: (blocks, cols), weights, reads used."""
     rsel = np.abs(rows - center) <= half_rows
     keep = np.ones(ramps.shape[2:], bool)
@@ -126,6 +143,7 @@ def column_fluxes(ramps, rows, cols, center, half_rows, xmax, sigma_reset, linea
     allowed = peak < xmax
     chunks = np.array_split(np.arange(len(ramps)), max(1, len(ramps)//100))
     sums = np.concatenate([(linearise(ramps[ch])*keep)[:, :, rsel].sum(2) for ch in chunks])
+    sums = remove_zero_drift(sums, med[-1, rsel].max(0), cols) if zero_correct else sums
     w, var = read_weights(np.median(sums, axis=0), allowed, int(rsel.sum()), sigma_reset)
     flux = (sums*w[None]).sum(1)
     return flux, w, allowed.sum(0), var, np.median(sums, axis=0)
@@ -243,7 +261,7 @@ def fit_bin(flux, times, orb, per, q1, q2, order):
 
 def run(target, prefix, xmax=53e3, sigma_reset=27.9, curve='lamp', curve_file=LAMP_CURVE,
         half_rows=5, skip=1000, order=1, edges=EDGES, center=None, quiet=False,
-        directory='runs/prism_multi'):
+        directory='runs/prism_multi', free_ld=False, zero_correct=True):
     ramps, times, first, rows, cols, block = load_blocks(VISITS[target], directory)
     use = first >= skip
     ramps, times, first = ramps[use], times[use], first[use]
@@ -252,7 +270,7 @@ def run(target, prefix, xmax=53e3, sigma_reset=27.9, curve='lamp', curve_file=LA
     center = int(rows[np.argmax(prof)]) if center is None else center
     linearise = own_curve(curve, curve_file)
     flux, w, reads, var, mean_sum = column_fluxes(ramps, rows, cols, center, half_rows, xmax,
-                                                  sigma_reset, linearise)
+                                                  sigma_reset, linearise, zero_correct)
     resp_a, resp_b, tau = response_factor(mean_sum, w, reads)
     wl = wavelengths(cols)
     good = np.isfinite(wl) & np.isfinite(var) & np.all(np.isfinite(flux), axis=0)
@@ -266,7 +284,20 @@ def run(target, prefix, xmax=53e3, sigma_reset=27.9, curve='lamp', curve_file=LA
     orbit.setdefault('per', PERIODS.get(target, 10.))
     # the white light fixes the orbit; a robust clip of block outliers (bad blocks, flares)
     q1w, q2w = q1i(1.5), q2i(1.5)
-    orb = fit_white(white, times, orbit, q1w, q2w, order)
+    if free_ld:          # another star: one limb darkening for all bins, from the white light
+        best = None
+        for q1w_ in (0.05, 0.2, 0.5):
+            for q2w_ in (0.1, 0.3, 0.5):
+                o = fit_white(white, times, orbit, q1w_, q2w_, order)
+                x_ = (times - times.mean())/(times.max() - times.min())
+                s_ = transit_model(times, o['t0'], o['rp'], orbit['per'], o['a'], o['inc'], q1w_, q2w_)
+                c_ = np.sum(linear_fit(white/np.median(white), times, s_, x_, order)**2)
+                if best is None or c_ < best[0]:
+                    best = (c_, o, q1w_, q2w_)
+        _, orb, q1w, q2w = best
+        q1i, q2i = (lambda c: q1w), (lambda c: q2w)
+    else:
+        orb = fit_white(white, times, orbit, q1w, q2w, order)
     per = orbit['per']
     depth, error, rms, nc, mean_reads, kappa = [], [], [], [], [], []
     centres = 0.5*(edges[:-1] + edges[1:])
