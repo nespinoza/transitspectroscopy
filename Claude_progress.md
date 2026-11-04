@@ -1677,4 +1677,9 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   at 200 they fit at 4.1 (TOI-3984), 7.5 (Kepler-167).)
 - [x] Smoothness prior on the transfer laws (STATIC_SMOOTH = sd of 2nd differences of the
   Bernstein coefficients), leave TOI-3984 out: off 0.263%, sd 3 0.167%, 1 0.226%, 0.3 0.229%,
-  0.1 0.231% (predicted reads). Checking on Kepler-167.
+  0.1 0.231% (predicted reads); sd 10 0.22%. Kepler-167 left out: off 0.213%, 10 0.157%,
+  3 0.150%, 1 0.126%. Adopted sd 3 (best sum): left-out visits then 0.15-0.17% vs 0.13-0.14%
+  for held-out integrations of fitted visits.
+- [ ] Static map with saturation (STATIC_SAT=1, prism_static_map.py), all 17 visits, train
+  split, warm from the non-saturating fit, STATIC_SMOOTH=3: ~30 s/it; robust cost 1.60e6 at
+  60 it (Huber, not comparable with the old chi2). runs/prism_multi/static/sat_all.log
