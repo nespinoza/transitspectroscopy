@@ -1,11 +1,14 @@
-"""SOSS truth at the PRISM resolution, per PRISM bin. PRISM resolves about 0.04 um near 1.2 um and its
-0.04 um bins hold whole columns, so sharp 0.04 um SOSS bins are not what PRISM measures: spectral
-features smear and each bin's mean wavelength differs from its centre. Here SOSS is fitted in 0.01 um
-bins (orbit and limb darkening as in the SOSS spectrum of the WASP-39 b study), and for each PRISM
-column the flux-weighted depth through a Gaussian line profile is computed.
+"""SOSS truth at the PRISM resolution, per PRISM bin. PRISM resolves about 0.04 um near 1.2 um and
+its 0.04 um bins hold whole columns, so sharp 0.04 um SOSS bins are not what PRISM measures:
+spectral features smear and each bin's mean wavelength differs from its centre. Here SOSS is
+fitted in 0.01 um bins (orbit and limb darkening as in the SOSS spectrum of the WASP-39 b
+study), and for each PRISM column the flux-weighted depth through a Gaussian line profile is
+computed.
   python prism_multi/brainstorm/soss_fine.py      (from validation/)
-Output: runs/prism_multi/brainstorm/soss_fine.npz. truth_for_bins() is imported by other scripts.
+Output: runs/prism_multi/brainstorm/soss_fine.npz. truth_for_bins() is imported by other
+scripts.
 """
+
 import sys
 
 import numpy as np
@@ -28,17 +31,17 @@ def fit_fine(step=0.01):
         times, spectra, wl = d['times'], d['spectra'], d['wavelengths']
         good = np.isfinite(wl) & (np.mean(~np.isfinite(spectra), 0) < 0.01)
         orb = dict(t0=T0, rp=0.145, a=A_RS, inc=INC)
-        edges = np.arange(lo, hi + step/2, step)
+        edges = np.arange(lo, hi + step / 2, step)
         for a, b in zip(edges[:-1], edges[1:]):
             m = good & (wl >= a) & (wl < b)
             if not m.any():
                 continue
-            c = 0.5*(a + b)
+            c = 0.5 * (a + b)
             f = np.nansum(spectra[:, m], 1)
             q1 = np.interp(c, wide['centres'][ok], wide['q1'][ok])
             q2 = np.interp(c, wide['centres'][ok], wide['q2'][ok])
             depth, err, _ = C.fit_bin(f, times, orb, PER, q1, q2, 1)
-            rows.append((c, depth, err, np.median(f)/m.sum()))
+            rows.append((c, depth, err, np.median(f) / m.sum()))
     return np.array(rows)
 
 
@@ -59,18 +62,24 @@ def truth_for_bins(edges, wl_cols, weight_cols, fwhm_pixels, fine=None):
             continue
         kernel = np.zeros_like(lam)
         for j in m:
-            sigma = max(fwhm_pixels*per_pixel[j], 1e-3)/2.355
+            sigma = max(fwhm_pixels * per_pixel[j], 1e-3) / 2.355
             # a pixel integrates over its own width too
-            sigma = np.hypot(sigma, per_pixel[j]/np.sqrt(12))
-            kernel += weight_cols[j]*np.exp(-0.5*((lam - wl_cols[j])/sigma)**2)/sigma
-        w = kernel*flux
-        w = w/w.sum()
-        out.append((np.sum(w*dep), np.sqrt(np.sum((w*err)**2))))
+            sigma = np.hypot(sigma, per_pixel[j] / np.sqrt(12))
+            kernel += weight_cols[j] * np.exp(-0.5 * ((lam - wl_cols[j]) / sigma) ** 2) / sigma
+        w = kernel * flux
+        w = w / w.sum()
+        out.append((np.sum(w * dep), np.sqrt(np.sum((w * err) ** 2))))
     return np.array(out)
 
 
 if __name__ == '__main__':
     fine = fit_fine()
     np.savez(OUT, fine=fine)
-    print('SOSS fine bins', len(fine), 'median depth', np.median(fine[:, 1]), 'median err',
-          np.median(fine[:, 2]))
+    print(
+        'SOSS fine bins',
+        len(fine),
+        'median depth',
+        np.median(fine[:, 1]),
+        'median err',
+        np.median(fine[:, 2]),
+    )

@@ -5,6 +5,125 @@ the work. I ran no new detector fits. I did run about 30 short read-only checks 
 already had, plus a few small downloads, because they changed the recommendation. Section 3 and
 the appendix say exactly what they were.
 
+## Overnight results (4 November, added after running the laptop experiments)
+
+**Short version:** the conservation estimator passes the main tests. It takes WASP-39 to about the noise in 0.2 um bins, and it
+shows no break at the saturated band across 27 TRAPPIST-1 visits. Reads after a fill are still out of reach for depths, though the
+physics of the hand-off is now measured. Everything here is rerunnable from `validation/prism_multi/brainstorm/e*.py`, with logs
+in `validation/runs/prism_multi/brainstorm/logs/`.
+
+### WASP-39 b against SOSS (E1)
+
+Full light curves, 20-integration clipped-mean blocks, SOSS fitted in 0.01 um bins and put at the PRISM resolution, 0.86-2.06 um:
+
+| Estimator | 0.04 um bins, scatter about a cubic | Expected from errors | 0.2 um bins, rms | Expected |
+|---|---|---|---|---|
+| Pipeline group cut (slopes only) | 154 ppm | 56 | 74 | 27 |
+| Column sum, slopes only | 154 | 57 | not computed | |
+| Column sum, reset as zero point, reads below 53 kDN | 74 | 49 | 29 | 21 |
+| Same, reads below 50 kDN | 82 | 53 | 17 | 23 |
+
+![WASP-39 b against SOSS](validation/prism_multi/doc/brainstorm/fig_n_wasp39.png)
+
+- **My pass mark was scatter at most 1.3x the noise. It passes in 0.2 um bins and misses in 0.04 um bins (1.5x).** About 55 ppm per 0.04 um
+  bin remains unexplained, and it doesn't change with aperture.
+- **Four things got us here:** the reset as zero point; each column's own measured slope (a correction of about +-0.5%); a hot pixel replaced
+  rather than dropped; and clipped means rather than medians, which cut the errors from about 60 to about 41 ppm.
+- **The saturated band sits at the same SOSS offset as the unsaturated band** (about +120 and +157 ppm). A quadratic baseline shrinks that shared
+  offset to about +50 and +20 ppm, so it's mostly baseline, not detector. It also raises the errors from about 40 to about 55 ppm.
+- **Caution:** I chose the read limit and the slope correction while looking at SOSS, so these numbers are mildly optimistic. All the limits I tried
+  give 71-88 ppm (0.04 um).
+
+### TRAPPIST-1, all 27 SUB512 visits (E2)
+
+Disk turned out not to be a problem: keeping only column sums took 131 MB. This found 48 transits. Planets are named by depth and duration, and
+transit times confirm the two best-sampled: b fits one period to 0.3 min rms, e to 10 min. Transits in visits I couldn't fit cleanly were left out.
+
+![TRAPPIST-1 spectra](validation/prism_multi/doc/brainstorm/fig_n_trappist.png)
+
+| Planet | Transits | Saturated band minus its neighbours (ppm) | Slopes only |
+|---|---|---|---|
+| b | 14 | -72 +- 20 | -49 |
+| e | 18 | -12 +- 14 | -1 |
+| d | 6 | +61 +- 28 | +70 |
+| h | 2 | +36 +- 34 | +61 |
+| g | 2 | -64 +- 57 | -45 |
+
+- **No common break at the saturated band.** The signs differ between planets, and e is flat to about 15 ppm. The spectra rise smoothly to the blue. I
+  read that as stellar contamination, as others have, but I haven't tested it here.
+- **Paired test, free of any stellar signal:** the same transit with reads below 53 kDN minus reads below 30 kDN differs by +30 to +40 ppm in the saturated
+  band, and by 1-9 ppm in a control band. So a detector effect remains at about 0.5% of the depth. That's near the requirement, not below it.
+- **Event-to-event scatter is larger than the noise in the blue:** about 200 ppm in the saturated band (noise about 70), 120-145 in its neighbours (noise about
+  60), and 60-80 in the control band (noise 50-65). It doesn't change with the read limit or with slopes against zero point, which points to the star, but I
+  can't prove that.
+- **Limits of this pass:** one fixed limb darkening for all bins, shapes from the white light with a nominal period, and a quadratic baseline. These depths test
+  the detector; they aren't a final spectrum.
+
+### The other experiments
+
+| ID | Result | Verdict |
+|---|---|---|
+| E3 | Read-to-read depth against the slope prediction: within 0.2-0.6% of the depth in most deep transits; LP 791-18 reaches 1-3% | Mostly passes |
+| E4 | FLAT4 stable over 2022-2026 to about 0.1%. A joint FLAT4 + FLAT5 curve flattens stellar sums less well than FLAT5 alone, so FLAT5 stays. FLAT4 sits 0.1-0.7% low at 1.0-1.3 um | One curve to 0.1% not met in the blue |
+| E5 | Slit-edge a is 2.0-2.5e-6 at 1.8-2.8 um, 1.2-1.6e-6 with the fast lamp. Hot pixels in dark rows give coupling of 0.68 +- 0.11% horizontally, 0.58 +- 0.12% vertically, 0.07% diagonally | Coupling measured; a not settled |
+| E6 | From noise, per DN: 0.61e-6 between rows, 0.64e-6 between columns, 0.24-0.30e-6 diagonally, about zero at two pixels. Effective row coupling 1.15e-6 | Isotropic. Half the slow slit edge (fails my 20% test); agrees with the fast edge |
+| E7 | The column sum responds about 100x less to jitter than a single row before a fill, and starts to leak after one | Passes |
+| E8 | Pixel matched filter: no noise gain, scatter 206 ppm against 75 | Stopped. The pixel law stays a diagnostic. The fair test of the free laws wasn't run |
+| E9 | See below | New data found |
+| E10 | See below | Stopped for depths |
+| E11 | Column-sum slope after a fill against time since the fill: 6-7% scatter, noise 2%, need 1% | Stopped |
+| E12 | No pedestal beyond 10 columns above about 0.5% of a 25-30 DN/group signal. Rows 5+ away in filled columns rise 1-3% at the last read. Background subtraction would hide a uniform pedestal | No sign of long-range glow |
+
+### A correction: public ramps do resolve the hand-off (E9)
+
+Section 2.5 says no public data resolve the hand-off in time. **That was wrong.** Fixed-slit flux calibrators in our exact mode go through it: PG 1057+719 (program
+4497) has 250 groups at about 0.5 kDN per group and five trace positions over +-5 rows. TYC 4433 fills early and then has about 25 more reads. Measured with the lamp curve:
+
+- **Before a fill** (36-53 kDN), the pixel's rate plus the gain in rows +-1 stays at 0.985-0.999 of its light. Charge is conserved to about 1%.
+- **After a fill,** rows +-1 together take about 77% of the light, rows +-2 about 3%, and about 20% is lost. This stays steady for at least 70 groups.
+- **Horizontal spill** at the ends of filled stretches is still inconclusive, with too few clean cases.
+
+### One law for the whole hand-off (E10)
+
+A capture strength that falls to zero at full well, a hop between rows and a little recombination (Model C, one dimension per column, `prism_onelaw.py`). Four numbers
+fitted only to PG 1057 reproduce the pixel's rate and the gains in rows +-1 and +-2 from 36 to 54 kDN, including the sharp collapse at fill:
+
+![One law against PG 1057](validation/prism_multi/doc/brainstorm/fig_n_pg1057.png)
+
+Fitting WASP-39's absolute ramps instead gives nearly the same numbers, at about 60x the fill rate, so the law doesn't appear to depend on rate. **But its response to the
+WASP-39 transit after a fill is still off by 10-30% per pixel, and depths using those reads scatter by 600-3000 ppm.** So it's a good description of the physics and not yet
+useful for depths. My next suspect is that one dimension is too little, since a saturated row walks charge sideways. The fit has several near-equal solutions, so treat
+the four numbers as indicative.
+
+### Odds, revisited
+
+| Outcome (from Section 5) | Odds I gave | Result |
+|---|---|---|
+| A near noise at 60-80 ppm per 0.04 um bin | 65% | 74-82 ppm, at 1.5x the noise: met in ppm, not in ratio |
+| A at most 50 ppm per 0.04 um bin against SOSS | 35% | Not met |
+| A about 30 ppm in 0.2 um bins | 60% | Met: 17-29 ppm |
+| A meets the TRAPPIST-1 response requirement (about 0.5%) | 70-75% | Borderline: paired test gives about 0.5-0.8% of the depth |
+| C about 1% response after a fill, current data | 25-35% | Not met in one dimension |
+| D about 1% response after a fill | 20-25% | Not met (6-7%) |
+
+### High priority for the new machine
+
+In order:
+
+1. **Per-integration reduction of all 27 TRAPPIST-1 visits and WASP-39.** Everything above uses blocks of 20 integrations. Keep full compact ramps, not only sums.
+2. **Proper light-curve fits for TRAPPIST-1:** per-planet orbits, limb darkening by wavelength, overlapping transits fitted jointly, finer bins, flares handled per integration.
+   Then test the star as the source of the blue scatter.
+3. **E13: all 129 public SUB512 exposures.** More tests of E3, hold-out visits, and more calibrators. About 10 CPU-hours; the limit is disk, not CPU.
+4. **E15: the transport law in two dimensions,** with the response in the loss, on all saturated columns, plus PG 1057 and TYC 4433. This is the next honest test of reads after a fill.
+5. **E14: cosmic-ray charge steps,** which measure the response to stored charge alone.
+6. **E17: posterior and bin covariance,** for the error budget of what gets published.
+7. **E16 and E18** (learned flux, device simulation) only if step 4 shows they're needed.
+
+Not machine-limited, but also still open: the unexplained 55 ppm per 0.04 um bin on WASP-39; the slit-edge a against the noise a; FLAT4's 0.1-0.7% in the blue; and E19. With PG 1057 in hand, E19 is
+less urgent than I said, though it's still the only clean uniform-light case.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
@@ -198,6 +317,8 @@ data say otherwise (Section 3.1). This probably explains why stage 6 has a respo
 read 0 and a mean depth 640 ppm below the cut in the reads before the hand-off.
 
 ### 2.5 No visit resolves the hand-off in time
+
+*(Correction: true of the visits we had fitted, but not of the public data. See "Overnight results".)*
 
 A fill takes a few kDN. The visits in which a pixel fills step by about 13-33 kDN per group at the
 first read. The hand-off therefore always happens within one group, and only its integrated effect is

@@ -1750,6 +1750,9 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
   beta 0.002-0.009, Q_F 70-75k, gamma 0.9-1.7) reproduces own, +-1, +-2 from 36 to 54 kDN; WASP-39 absolute fit finds the same numbers, so no
   rate dependence, but response after a fill still 10-30% per pixel (depth rms 600-3000). Not usable for depths; stop rule met. E11
   empirical slope vs t/t_f: 6-7% scatter, noise 2%, need 1%: stop rule met. Horizontal spill at stretch ends: inconclusive.
-- [ ] E2 all 27 TRAPPIST-1 visits as column sums (running, disk fits: ~2 MB per segment); four visits of planet e: bins about a smooth curve at
-  noise (61-82 ppm at errors 68-97, 0.08 um).
+- [x] E2 all 27 TRAPPIST-1 visits as column sums (131 MB): 48 transits; b 14 (one period to 0.3 min), e 18 (10 min), d 6, g 2, h 2, named by depth and duration. Saturated
+  band minus neighbours b -72 +- 20, e -12 +- 14, d +61 +- 28, h +36 +- 34, g -64 +- 57 ppm: no common break. Paired 53 kDN minus 30 kDN limit +30 to +40 ppm (control 1-9).
+  Event scatter in the saturated band ~200 ppm at noise ~70, control 60-80 at 50-65, unchanged by read limit: probably the star, not shown. Detector test only: limb darkening
+  fixed, nominal period, quadratic baseline, 20-integration blocks. Also a zero-level drift of ~1-3 DN/pixel over a visit, removed from all reads.
+- High-priority list for the new machine: cloude_brainstorming.md, "Overnight results".
 
