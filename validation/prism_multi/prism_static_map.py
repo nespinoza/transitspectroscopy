@@ -22,9 +22,10 @@ fit when the misfit is many sigma).
 
   python prism_static_map.py fit <out prefix> <iterations> [datasets (comma list)] [cols]
   python prism_static_map.py predict <fit npz> <out prefix> [datasets] [cols]
-fit: globals and nuisance on the given visits (default NONSAT), resuming <out prefix>_ckpt.npz
-if present. predict: globals fixed; per visit, light and bias from the early reads only (linear
-charge below Q_EARLY, at least two reads) and the rest predicted; reports the error of the
+fit: globals and nuisance on the given visits (default NONSAT; 'all': every training visit),
+resuming <out prefix>_ckpt.npz if present (STATIC_WARM=<npz>: start the globals by name from an
+earlier fit). predict: globals fixed; per visit, light and bias from the early reads only
+(linear charge below Q_EARLY, at least two reads) and the rest predicted; reports the error of the
 predicted reads. Use PRISM_SPLIT=train for the fit and PRISM_SPLIT=val for the held-out
 integrations, or a visit left out of the fit. cols: first,last+1 (default 100,113).
 Run from validation/.
@@ -52,6 +53,15 @@ W_SCALE, NL_SCALE, HUBER, Q_EARLY = 0.01, 0.01, 3., 1e4
 # Bernstein coefficient matrix along both charges (STATIC_SMOOTH; 0: off). Without it the
 # laws extrapolate wildly into charge pairs only one visit samples
 SMOOTH = float(os.environ.get('STATIC_SMOOTH', '0'))
+# saturation (STATIC_SAT=1): each pixel holds at most its full well F_p, with a soft onset of
+# length L (stored = F - L softplus((F - S)/L)); the excess goes to the neighbours in proportion
+# to the split w (row - 1, row + 1, h, d) times their room 1 - stored/F, a fraction w_lost is
+# never recorded; repeated SPILL_ITERS times so that it can cross filled pixels. The transfers
+# act on the soft-capped linear charge. F_p = F + plateau offset + 300 e_dfull,p (prior N(0, 1))
+SAT = os.environ.get('STATIC_SAT', '0') == '1'
+SPILL_ITERS = 8
+SPILL_DIRS = [((-1, 0), 0, 1.), ((1, 0), 1, 1.), ((0, -1), 2, 0.5), ((0, 1), 2, 0.5),
+              ((-1, -1), 3, 0.25), ((-1, 1), 3, 0.25), ((1, -1), 3, 0.25), ((1, 1), 3, 0.25)]
 U = M.U
 
 
@@ -75,6 +85,18 @@ def bernstein(u):
     return jnp.stack([comb(N_BERN, i)*u**i*(1 - u)**(N_BERN - i) for i in range(N_BERN + 1)])
 
 
+def shift3(a, dy, dx, fill=0.):
+    """a[..., r - dy, c - dx] over the last two axes (fill outside)."""
+    p = max(abs(dy), abs(dx))
+    padded = jnp.pad(a, [(0, 0)]*(a.ndim - 2) + [(p, p), (p, p)], constant_values=fill)
+    nr, nc = a.shape[-2:]
+    return padded[..., p - dy:p - dy + nr, p - dx:p - dx + nc]
+
+
+def softcap(s, full, length):
+    return full - length*jax.nn.softplus((full - s)/length)
+
+
 def huber(r):
     a = jnp.abs(r)
     return jnp.where(a < HUBER, r, jnp.sign(r)*jnp.sqrt(jnp.maximum(2*HUBER*a - HUBER**2, 0.)))
@@ -86,7 +108,11 @@ class StaticProblem(M.Problem):
     def __init__(self, P, datasets, fixed=None, early=False):
         super().__init__(P, datasets)
         n = self.n
-        glob = [('w', (len(OFFSETS), len(PAIRS))), ('nl', (N_NL,))]
+        glob = [('w', (len(OFFSETS), len(PAIRS))), ('nl', (N_NL,))] + (
+            [('full_z', ()), ('alpha', ()), ('bloom_logit', (4,)), ('e_dfull', (n,))]
+            if SAT else [])
+        self.plateau = jnp.asarray(P['full'] - np.median(P['full'].ravel()[self.idx]))
+        self.full_start = (float(np.median(P['full'].ravel()[self.idx])) - M.F_REF)/1000.
         self.fixed = fixed
         self.sizes = ([] if fixed else glob) + [('tau', (len(datasets),))] + [
             (f'e_{k}_{t}', (n,)) for t in datasets for k in ('lam', 'bias')]
@@ -117,8 +143,12 @@ class StaticProblem(M.Problem):
     def recorded(self, v, lam, n_groups, tau):
         """Recorded counts (reads, rows, columns) of a light map."""
         q = lam[None]*(jnp.arange(n_groups)[:, None, None] + 1. + tau)
-        b = bernstein(q/U)                                         # (basis, reads, r, c)
-        s = q
+        if SAT:
+            full = (M.F_REF + 1000.*v['full_z'] + self.plateau
+                    + self.put(jnp.zeros(self.shape), 300.*v['e_dfull']))
+            length = 1000.*jnp.exp(v['alpha'])
+        b = bernstein((softcap(q, full, length) if SAT else q)/U)  # (basis, reads, r, c)
+        s = q                                    # linear charge plus transfers (uncapped)
         for o, offs in enumerate(OFFSETS):
             w = jnp.zeros((N_BERN + 1, N_BERN + 1)).at[tuple(np.array(PAIRS).T)].set(v['w'][o])
             w = W_SCALE*U*(w - w.T)
@@ -130,6 +160,19 @@ class StaticProblem(M.Problem):
                 xt = slice(max(0, dx), q.shape[2] + min(0, dx))
                 a = jnp.einsum('ikrc,ij,jkrc->krc', b[:, :, ys, xs], w, b[:, :, yt, xt])
                 s = s.at[:, ys, xs].add(-a).at[:, yt, xt].add(a)
+        if SAT:
+            logits = jnp.concatenate([v['bloom_logit'], jnp.zeros(1)]) + jnp.log(M.BLOOM0)
+            split = jax.nn.softmax(logits)
+            total = s
+            for _ in range(SPILL_ITERS):
+                stored = softcap(total, full, length)
+                excess = total - stored
+                room = jnp.clip(1 - stored/full, 0., 1.)
+                weight = [split[i]*w*shift3(room, -dy, -dx, 1.) for (dy, dx), i, w in SPILL_DIRS]
+                norm = jnp.maximum(sum(weight), 1e-12)
+                total = stored + sum(shift3(excess*wt/norm*(1 - split[4]), dy, dx)
+                                     for ((dy, dx), _, _), wt in zip(SPILL_DIRS, weight))
+            s = softcap(total, full, length)
         u = s/U
         nl = sum(self.r0[k]*u**(k + 2) for k in range(5))
         x, t_prev, t_cur = 2*u - 1, jnp.ones_like(u), 2*u - 1        # Chebyshev T_m(2u - 1)
@@ -161,6 +204,9 @@ class StaticProblem(M.Problem):
             v[f'e_bias_{t}'] for t in self.datasets]
         if not self.fixed:
             prior += [v['w'].ravel()/30, v['nl']/30]
+            if SAT:
+                prior += [jnp.atleast_1d(v['full_z'] - self.full_start)/3,
+                          jnp.atleast_1d(v['alpha'])/2, v['bloom_logit']/2, v['e_dfull']]
             if SMOOTH and len(OFFSETS):
                 w = jnp.zeros((len(OFFSETS), N_BERN + 1, N_BERN + 1)).at[
                     (slice(None),) + tuple(np.array(PAIRS).T)].set(v['w'])
@@ -199,15 +245,23 @@ def main():
     else:
         fit_npz, prefix = sys.argv[2], sys.argv[3]
         rest = sys.argv[4:]
-    datasets = tuple(rest[0].split(',')) if rest and rest[0] != '-' else NONSAT
+    datasets = (M.DATASETS if rest and rest[0] == 'all' else tuple(rest[0].split(','))
+                if rest and rest[0] != '-' else NONSAT)
     cols = tuple(int(c) for c in rest[1].split(',')) if len(rest) > 1 else (100, 113)
     t0 = time.time()
     P = M.prepare('runs/prism_multi', cols)
     if mode == 'fit':
         prob = StaticProblem(P, datasets)
         start = {'w': np.zeros((len(OFFSETS), len(PAIRS))), 'nl': np.zeros(N_NL),
+                 **({'full_z': prob.full_start, 'alpha': np.log(0.7), 'bloom_logit': np.zeros(4),
+                     'e_dfull': np.zeros(prob.n)} if SAT else {}),
                  'tau': np.zeros(len(datasets)),
                  **{f'e_{k}_{t}': np.zeros(prob.n) for t in datasets for k in ('lam', 'bias')}}
+        if os.environ.get('STATIC_WARM'):          # globals by name from an earlier fit
+            warm = np.load(os.environ['STATIC_WARM'])
+            start.update({k: warm[k] for k in start if k in warm.files
+                          and warm[k].shape == np.shape(start[k])})
+            print('warm start from', os.environ['STATIC_WARM'], flush=True)
         theta = prob.pack({k: jnp.asarray(x) for k, x in start.items()})
         if os.path.exists(f'{prefix}_ckpt.npz'):
             theta = jnp.asarray(np.load(f'{prefix}_ckpt.npz')['theta'])
@@ -218,12 +272,14 @@ def main():
                                       checkpoint=f'{prefix}_ckpt.npz')
         rep = report(prob, theta, 'train')
         v = prob.unpack(theta)
-        np.savez(f'{prefix}.npz', theta=np.asarray(theta), w=np.asarray(v['w']),
-                 nl=np.asarray(v['nl']), datasets=json.dumps(datasets), report=json.dumps(rep))
+        np.savez(f'{prefix}.npz', theta=np.asarray(theta), datasets=json.dumps(datasets),
+                 report=json.dumps(rep), **{k: np.asarray(v[k]) for k, _ in prob.sizes
+                                             if not k.startswith(('e_lam', 'e_bias', 'tau'))})
         print('saved', f'{prefix}.npz', flush=True)
         return
     d = np.load(fit_npz)
-    fixed = {'w': jnp.asarray(d['w']), 'nl': jnp.asarray(d['nl'])}
+    names = ['w', 'nl'] + (['full_z', 'alpha', 'bloom_logit', 'e_dfull'] if SAT else [])
+    fixed = {k: jnp.asarray(d[k]) for k in names}
     prob = StaticProblem(P, datasets, fixed=fixed, early=True)
     start = {'tau': np.zeros(len(datasets)),
              **{f'e_{k}_{t}': np.zeros(prob.n) for t in datasets for k in ('lam', 'bias')}}
