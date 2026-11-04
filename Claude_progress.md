@@ -1680,6 +1680,11 @@ User: break the non-linearity / migration degeneracy with PRISM TSOs of other br
   0.1 0.231% (predicted reads); sd 10 0.22%. Kepler-167 left out: off 0.213%, 10 0.157%,
   3 0.150%, 1 0.126%. Adopted sd 3 (best sum): left-out visits then 0.15-0.17% vs 0.13-0.14%
   for held-out integrations of fitted visits.
-- [ ] Static map with saturation (STATIC_SAT=1, prism_static_map.py), all 17 visits, train
-  split, warm from the non-saturating fit, STATIC_SMOOTH=3: ~30 s/it; robust cost 1.60e6 at
-  60 it (Huber, not comparable with the old chi2). runs/prism_multi/static/sat_all.log
+- [x] Static map with saturation (STATIC_SAT=1, prism_static_map.py), all 17 visits, train
+  split, warm from the non-saturating fit, STATIC_SMOOTH=3: ~30 s/it, converged at 73 it.
+  Misfit by class (prism_misfit_abs.py; median |miss|/increment, static vs stage 6):
+  quiet groups 2+ 1-5k 0.46% vs 0.77%, own 20-40k no full neighbour 0.58% vs 0.68%: better;
+  next to full pixels much worse: own < 20k 2.2% vs 1.5%, 20-40k 3.3% vs 0.62%, 40-50k
+  1.6% vs 0.9%; full pixels 15% vs 5.6%. The crude spill (no halo, instant split by room)
+  is the weak part. (prism_misfit_abs.py needs PRISM_REFUSAL/HALO/... set explicitly: M is
+  imported before the other scripts set their defaults.)
