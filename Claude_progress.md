@@ -1723,3 +1723,33 @@ runs/prism_multi/brainstorm/logs). Main findings, all on existing data plus smal
   (E1, E2), keep physics in the lamp curve and sharing law, treat reads after a fill as separate research
   and ask for longer lamp ramps (E19). Nothing has been run on TRAPPIST-1 depths yet.
 
+## 2026-11-04 overnight: laptop experiments from cloude_brainstorming.md (user asleep)
+
+Results also in the report's new section "Overnight results". Scripts: validation/prism_multi/brainstorm/e*.py,
+prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py; logs runs/prism_multi/brainstorm/logs.
+- [x] E1 WASP-39 full light curves, linearised column sum, reset as zero point, per-column slope factor kappa, hot pixel
+  replaced by its row neighbours, zero drift removed, clipped-mean blocks. Against SOSS fitted in 0.01 um bins and put at the
+  PRISM resolution (makes little difference): 0.04 um bins about a cubic 74-82 ppm (err 40-46, expected with SOSS 49-53);
+  pipeline cut 154-183 (expected 61). 0.2 um bins rms 17-29 ppm, expected 21-23; pipeline 74. Read limit 50-53 kDN. Slopes-only
+  column sum 142-154. Same offset to SOSS in saturated and unsaturated bands (about +100-140 and +180).
+- [x] E3 read consistency without truth, 15 visits: deep transits within 0.2-0.6% of depth in most (WASP-39, WASP-6, WASP-19,
+  TOI-3714, HATS-72 -0.4%, TOI-3984 +0.5%), LP 791-18 up to 3%; band chi2 high in TOI-3714.
+- [x] E4 FLAT4 stable 2022-2026 to ~0.1%; joint FLAT5+FLAT4 curve fits stars worse than FLAT5 alone: FLAT5 stays. FLAT4 at 1.0-1.3 um
+  0.1-0.7% below the curve: possible wavelength or horizontal-gradient effect.
+- [x] E5 slit edge a vs wavelength stable 2.0-2.5e-6 at 1.4-2.8 um (1.2 +- 0.5 at 1.1-1.4); fast lamp 1.2-1.6. Hot pixels in dark rows:
+  coupling 0.68 +- 0.11% h, 0.58 +- 0.12% v, 0.07% d.
+- [x] E6 noise covariance: nearest row 0.61, column 0.64, diagonal 0.24-0.30 (1e-6/DN), two away ~0: isotropic; effective 1-D 1.15, half
+  the slow slit edge, consistent with the fast edge (sub-pixel light at an edge may explain the rest).
+- [x] E7 jitter: column sum responds ~100x less than a row before a fill; leaks after a fill (+0.008-0.0135). E12: no far-field pedestal
+  beyond 10 columns above ~0.5% of 25-30 DN/group; 5+ rows off filled columns rise 1-3% at the last read.
+- [x] E8 pixel matched filter: no noise gain, scatter 206+ vs 75; stop rule met.
+- [x] Survey: PG 1057+719 (4497, 250 groups, 0.5 kDN/group, 5 dither positions) passes full well slowly; corrected the report. LAWD 87,
+  SNAP-2, GD 153, C26202 reach the knee; TYC 4433 fills early. E9: before a fill own rate + rows +-1 gain = 0.985-0.999; after: own ~0, rows
+  +-1 together ~0.77 of the light, rows +-2 ~0.03, ~20% lost, steady for 70 groups.
+- [x] E10 one law (capture strength falling to zero at full well, hop h, recombination beta), fitted to PG 1057 alone (h 0.010-0.026,
+  beta 0.002-0.009, Q_F 70-75k, gamma 0.9-1.7) reproduces own, +-1, +-2 from 36 to 54 kDN; WASP-39 absolute fit finds the same numbers, so no
+  rate dependence, but response after a fill still 10-30% per pixel (depth rms 600-3000). Not usable for depths; stop rule met. E11
+  empirical slope vs t/t_f: 6-7% scatter, noise 2%, need 1%: stop rule met. Horizontal spill at stretch ends: inconclusive.
+- [ ] E2 all 27 TRAPPIST-1 visits as column sums (running, disk fits: ~2 MB per segment); four visits of planet e: bins about a smooth curve at
+  noise (61-82 ppm at errors 68-97, 0.08 um).
+
