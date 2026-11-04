@@ -217,9 +217,23 @@ With 3 reads the slope against the factor is 0.98 and the column is close to noi
 
 **What this means:**
 - For WASP-39 at 0.04 um (about 3-5 columns) this limits the comparison at about 40-60 ppm. In wider bins it matters less.
-- If the error is a fractional response error, as the slope factor is, it scales with depth: 0.5% of TRAPPIST-1 e's 5000 ppm is about 24 ppm per column and about 10 ppm over 5 columns, below the noise there. I haven't shown that it scales, so this needs testing before relying on it.
+- If the error is a fractional response error, as the slope factor is, it scales with depth: 0.5% of TRAPPIST-1 e's 5000 ppm is about 24 ppm per column and about 10 ppm over 5 columns, below the noise there. Tested in the follow-up below.
 
-**Next ideas, not done:** a dedicated lamp exposure that reaches 50 kDN in columns 89-121 (the lamp request, E19) is the direct way to measure these pixels. Without it, a joint per-column factor from many visits at different fill levels is the laptop option, and a depth-scaling test needs a bright visit with a shallow transit.
+**Follow-up with the FLAT4 lamps and TOI-4010 (supersedes the "what this means" list above where they differ).** Code: `brainstorm/flat4_pixel_test.py`, `flat4_clean_test.py`, `two_read_transfer.py`, `depth_scaling.py`.
+
+- **The "16 kDN" above is true of the slow FLAT5 ramps only.** The six FLAT4 exposures on disk reach about 15 kDN at their second read in columns 89-105, 38 kDN in 105-121, and 53 kDN in 121-180. Their per-pixel patterns repeat very well between epochs (r about 0.99 where clean).
+- **FLAT4 per-pixel curves help a little.** Only columns 105-121 can be used cleanly: scatter 140 to 127 ppm (noise 61). The lamp does see part of the star's factor there (r +0.50, slope 0.76).
+- **Columns 121-180 can't be used this way.** At 53 kDN a second-power correction per pixel makes raw depths worse (160 to 261 ppm in 121-150). I assumed this was the knee; the pattern doesn't follow the pixel's second read (r about 0), so the reason isn't established.
+- **Columns 121-133 are already at the noise** (56 ppm against 57), and don't repeat in WASP-6 (r +0.05).
+- **The truth isn't the cause in the two-read columns.** Changing the SOSS line width from 1 to 4 pixels leaves columns 89-121 at 141-144 ppm.
+- **Most of the two-read excess is shared with WASP-6.** r = +0.78 in columns 89-105 and +0.54 in 105-121. The shared part is about 105 ppm of about 127. Subtracting WASP-6 directly gains nothing at slope 1 (142 to 141 ppm) because its noise comes along; at the best-fit slope it gives 120.
+- **It isn't fixed in ppm.** Two TOI-4010 visits (K star, depths 960 and 4671 ppm, same two-read columns) show nothing: pattern 79 ppm against 73 of noise. Amplitude ratio to the shared pattern is -0.05 (95%: -0.25 to +0.20); a pattern fixed in ppm would give 1.00, a fractional one 0.10.
+
+**What this means now:**
+- The pattern scales down with depth or is specific to those two systems. Both are G stars with hot giant planets, so a stellar or planetary sharp feature isn't excluded. This test can't separate it from a fractional response error.
+- Either way, it doesn't carry over at fixed ppm to shallow transits. At a fractional 0.5% it would be about 24 ppm per column on TRAPPIST-1 e, and TRAPPIST-1 has 3-5 reads in these columns rather than two. It shouldn't limit TRAPPIST-1.
+- E19 is weaker as a fix for this excess. Where lamp data exist, they recover only a small part. It can't be ruled out, since the lamp stops near 38 kDN and the core reaches 50 kDN. The case for E19 now rests on the reads after a fill, not on this.
+- For WASP-39, more same-read visits (TOI-4010 doesn't help) or a separation of the G-star explanation would be the next step. One way: a K or F star with a deep transit and two reads in these columns.
 
 ---
 

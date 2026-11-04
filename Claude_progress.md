@@ -1769,4 +1769,5 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 - [x] Slope factor is real (177 ppm without, 121 with; repeats between visits r 0.72-0.87). Close to noise with 3 reads (73 vs 61), worst with 2 reads (142 vs 64); 4-5 reads also above noise (108-110).
 - [x] Not fixed by per-pixel lamp curves (lamp reaches ~16 kDN there), other visits' pattern, or a lower read limit. Fine pattern from WASP-19: small gain, 157 to 135 ppm in 16 columns.
 - Open: origin, whether it scales with depth, lamp request E19. Decision with the user.
+- [x] FLAT4 follow-up: per-pixel curves in columns 105-121 give 140 to 127 ppm (noise 61); columns 121-180 unusable at 53 kDN (reason not established). Two-read excess mostly shared with WASP-6 (~105 of ~127 ppm). TOI-4010 (two good visits) shows no pattern: ratio -0.05 (95% -0.25 to +0.20), so not fixed in ppm; fractional or specific to those G-star systems. Should not limit TRAPPIST-1. toi4010c fit fails.
 
