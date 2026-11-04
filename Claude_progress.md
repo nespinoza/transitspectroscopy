@@ -1763,3 +1763,10 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 - [x] Step past 1.32 um: survives reads < 30 kDN and stays at one wavelength across shifted visits: not the detector.
 - Open: shifted visits deeper at 1.06-1.1 um (~2 sigma); saturated minus 1.64-3 um +50-75 ppm; same-visit correlation at 3-4.2 um; noise model in place of an added error.
 
+## 2026-11-04: WASP-39 per-column excess
+
+- [x] Excess about 100 ppm per column, independent between columns (lag-1 +0.07, falls as 1/sqrt(n): 19 ppm at 12 columns), steady in odd/even blocks: not charge exchange between columns.
+- [x] Slope factor is real (177 ppm without, 121 with; repeats between visits r 0.72-0.87). Close to noise with 3 reads (73 vs 61), worst with 2 reads (142 vs 64); 4-5 reads also above noise (108-110).
+- [x] Not fixed by per-pixel lamp curves (lamp reaches ~16 kDN there), other visits' pattern, or a lower read limit. Fine pattern from WASP-19: small gain, 157 to 135 ppm in 16 columns.
+- Open: origin, whether it scales with depth, lamp request E19. Decision with the user.
+

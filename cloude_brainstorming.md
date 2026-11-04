@@ -176,6 +176,53 @@ Since other stars in the same columns, including one that fills pixels similarly
 
 ---
 
+## WASP-39 b: what the 55 ppm is (4 November, added later)
+
+Code: `validation/prism_multi/wasp39_excess.py`, `wasp39_kappa.py`, `wasp39_pattern.py`, `wasp39_kappa_transfer.py`, `brainstorm/lamp_pixel_test.py`; logs in
+`validation/runs/prism_multi/brainstorm/logs/`. All per column, 0.86-2.06 um, cubic removed, SOSS at PRISM resolution (68 columns).
+
+![WASP-39 per column](validation/prism_multi/doc/brainstorm/fig_w39_columns.png)
+
+**In short:** the excess is about 100 ppm per column, independent from column to column, and steady through the visit. It isn't charge moving between neighbouring columns. I haven't removed it. It averages down with bin width, reaching about 19 ppm at 12 columns.
+
+| Columns summed | 1 | 2 | 3 | 4 | 6 | 8 | 12 |
+|---|---|---|---|---|---|---|---|
+| Scatter (ppm) | 121 | 88 | 72 | 61 | 47 | 40 | 27 |
+| Expected from errors (ppm) | 65 | 46 | 38 | 33 | 26 | 23 | 19 |
+| Excess (ppm) | 102 | 75 | 61 | 51 | 39 | 32 | 19 |
+
+- **Not exchange between columns.** Exchange would make neighbours anticorrelated and cancel quickly when summed. Lag-1 correlation is +0.07, and the excess falls about as 1/sqrt(n).
+- **Steady, not noise.** Odd and even blocks agree per column (r = +0.66). SOSS is shared between them, so this can't separate a detector pattern from an error in the truth.
+- **Partly repeats elsewhere, without SOSS.** About a running median, the pattern correlates with WASP-6 (r = +0.59), which has a similar depth and mostly the same reads, but barely with WASP-19 (+0.04) or HATS-72 (+0.22), which are noisier and have different reads. Both WASP-39 and WASP-6 are G stars, so a sharp stellar feature isn't excluded.
+- **The per-column slope factor is real and needed.** I suspected it was injecting the scatter, and it isn't: without it the scatter is 177 ppm against 121, and smoothing it makes 1 and 5 columns worse (5 columns: 53 becomes 59-66). Its pattern repeats between visits (r = 0.72-0.87).
+- **It works best where it is well measured.** Scatter by reads used:
+
+| Reads | Columns | Raw | With factor | Noise |
+|---|---|---|---|---|
+| 2 (0.94-1.5 um) | 33 | 185 | 142 | 64 |
+| 3 | 17 | 166 | 73 | 61 |
+| 4 | 6 | 179 | 108 | 65 |
+| 5 | 12 | 158 | 110 | 75 |
+
+With 3 reads the slope against the factor is 0.98 and the column is close to noise. With 2 reads the factor rests on a single difference of two increments. The 4 and 5 read columns are few and also above noise, and in the figure they drift together (low at 1.75-1.85 um), so read count isn't the whole story.
+
+**Attempts that didn't remove it:**
+
+| Attempt | Result |
+|---|---|
+| Per-pixel curves from the lamp | Worse: 154 ppm. The lamp reaches only about 16 kDN in the two-read columns, so this is an extrapolation, and it doesn't repeat between epochs (r = +0.16). Where the lamp reaches 40 kDN (4-5 reads) the factor's pattern halves, but the residual doesn't change. |
+| Subtracting the pattern of other visits | No gain: best slope 0.33-0.35, scatter 112-115 ppm. |
+| Lower read limit | 5-column scatter 53/29 at 53 kDN, 44/39 at 40 kDN, 55/45 at 32 kDN. The excess shrinks at 40 kDN, but noise grows to match. |
+| Slope factor's fine pattern from WASP-19, where 16 of those columns have 3 reads | 157 to 135 ppm in those columns. A small gain, on one visit and few columns. |
+
+**What this means:**
+- For WASP-39 at 0.04 um (about 3-5 columns) this limits the comparison at about 40-60 ppm. In wider bins it matters less.
+- If the error is a fractional response error, as the slope factor is, it scales with depth: 0.5% of TRAPPIST-1 e's 5000 ppm is about 24 ppm per column and about 10 ppm over 5 columns, below the noise there. I haven't shown that it scales, so this needs testing before relying on it.
+
+**Next ideas, not done:** a dedicated lamp exposure that reaches 50 kDN in columns 89-121 (the lamp request, E19) is the direct way to measure these pixels. Without it, a joint per-column factor from many visits at different fill levels is the laptop option, and a depth-scaling test needs a bright visit with a shallow transit.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
