@@ -21,7 +21,7 @@ from reportlab.lib.units import cm  # noqa: E402
 from reportlab.lib.utils import ImageReader  # noqa: E402
 from reportlab.pdfbase import pdfmetrics  # noqa: E402
 from reportlab.pdfbase.ttfonts import TTFont  # noqa: E402
-from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,  # noqa: E402
+from reportlab.platypus import (CondPageBreak, Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,  # noqa: E402
                                 Spacer, Table, TableStyle)
 
 OUT = Path('runs/wasp39/juliet')
@@ -297,6 +297,7 @@ p_('A fit error worth recording', h2)
 p_('The first runs gave unconstrained depths with every sampler. The cause was the GP prior: in juliet 2.2.10 this kernel’s GP_sigma is in relative flux, while sigma_w is in ppm, so a prior of 1–10<super>4</super> allowed amplitudes above 100%, and the GP absorbed the transit. '
    'The fault was found by comparing with a plain least-squares fit (21162 ppm, log-likelihood about 4077 against 3741) and adding components one at a time. The mean flux and exponential priors were also tightened at this stage, to remove a degeneracy between them when the exponential timescale is long.')
 
+ST.append(CondPageBreak(6*cm))
 p_('6. How this compares with earlier results', h1)
 table([['Method, 0.86–2.06 µm, 0.04 µm bins', 'Scatter about a cubic (ppm)', 'Expected', '0.2 µm bins: scatter (expected)'],
        ['Pipeline group cut, least squares, fixed limb darkening', '154', '56', '74 (27)'],
