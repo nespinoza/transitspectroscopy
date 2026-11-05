@@ -1784,4 +1784,5 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 ## 2026-11-05: published PRISM light curves with our juliet model
 
 - [x] 474 fits (Rustamkulov x4, Carter), same blocks, bins, weights, model. Red gap persists: +147 to +307 ppm at 2.8-3.6 um except Tiberius lower at 3.6+. So it is in the light curves, not the fit. 0.86-2.06 um against SOSS: this work chi2 27.6/28, others 72.6-93.5/28. Next: CRDS curve through juliet.
+- [x] CRDS 0024 mean curve through the same juliet model. No factor: lands on FIREFLy, Eureka, T-shirt within -79 to +21 ppm at 2.5-4.34 um. With factor: returns to the lamp spectrum (rms 18 ppm per bin at 2.8-4 um). Against SOSS 0.86-2.06 um: chi2 111.5/28 no factor, 40.4/28 with, lamp 27.6/28. Published red level consistent with about 1% too deep; which files they used not checked. Decision with the user: G395H with our pipeline.
 

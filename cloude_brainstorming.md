@@ -358,6 +358,40 @@ Same blocks, same q1/q2 priors, exponential + GP, jitter, orbit and sampler. For
 
 ---
 
+## WASP-39 b: the red offset follows the non-linearity curve (5 November, added later)
+
+Our estimator with the CRDS 0024 mean curve, through the same juliet model, 94 bins, without the slope factor; the factor is applied after the fit. Code: `validation/prism_multi/wasp39_crds_prepare.py`, `wasp39_crds_all.sh`, `wasp39_crds_compare.py`; numbers in `validation/runs/wasp39/juliet/crds_compare.txt`.
+
+![CRDS test](validation/prism_multi/doc/brainstorm/fig_w39_crds_test.png)
+
+**The prediction held both ways.** Mean of FIREFLy, Eureka, T-shirt, minus each (sign flipped from the log for reading here: published minus estimator, ppm):
+
+| Our estimator | 2.5-2.8 | 2.8-3.2 | 3.2-3.6 | 3.6-4.0 | 4.0-4.34 |
+|---|---|---|---|---|---|
+| CRDS curve, no factor | -59 | -33 | +21 | -34 | -79 |
+| CRDS curve + factor | +104 | +160 | +212 | +126 | +5 |
+| Lamp curve + factor | +132 | +195 | +269 | +186 | +134 |
+
+- The factor is 1.007-1.010 at 2.5-4 um with the CRDS curve: the ramps aren't straight at 3-12 kDN, and it's about 1.000 with the lamp curve.
+- The two curves agree after the factor: per bin rms 18 ppm at 2.8-4 um, mean +35 to +60. At 4.0-4.34 um the difference is larger, +129 ppm.
+- Per-bin differences from the published curves don't shrink (rms 85-95 ppm either way), so only the level is explained. Other reduction differences remain. Tiberius is not explained at 3.6-4.34 um.
+
+**SOSS, independently, prefers the corrected versions:**
+
+| Against SOSS | 0.86-2.06 um: mean, chi2/28 | 0.94-1.5 um: chi2/12 | 2.06-2.8 um: mean, chi2/17 |
+|---|---|---|---|
+| Lamp + factor | -26, 27.6 | 9.7 | -15, 10.9 |
+| CRDS + factor | -33, 40.4 | 12.6 | +13, 11.3 |
+| CRDS, no factor | -56, 111.5 | 38.4 | +107, 13.3 |
+
+So the factor removes most of the damage from the CRDS curve, and the lamp curve is better still. SOSS has its own correction and stops at 2.8 um, and its last bins are unstable.
+
+**Reading:** a CRDS-like curve without a response correction makes PRISM about 1% too deep (about 200 ppm) at 2.5-4 um, where charge is low. The published curves' level at 2.8-4 um matches that. Not established: which linearity file and version each reduction used (this test uses the 0024 mean, not per pixel), and whether charge really grows linearly in time, which the factor assumes. The lamp curve supports it, since it straightens these ramps without being fitted to stars.
+
+**Next, not started:** G395H with our pipeline. SUB2048 FLAT3 lamps exist (programs 1123, 6647, 9275), reach unknown. 4.27 GB per detector, one segment at a time. NIRCam: much more work, lamp availability unknown.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
