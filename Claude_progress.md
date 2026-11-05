@@ -1779,4 +1779,5 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 
 - [x] 0.86-2.06 um in 0.12 um bins against SOSS: this work 52 ppm (chi2 11.8/9), Rustamkulov reductions 93-160 (37-129/9); the comparison favours this work (shared model and line profile).
 - [x] 2.8-4 um: this work 116-301 ppm shallower than the four published PRISM spectra. Lamp and CRDS curves agree after the slope factor (rms 39 ppm); CRDS raw follows the published shape, factor ~1.009. Hypothesis: published red inflated up to ~1%. But G395H and NIRCam are also 140-305 ppm deeper at 3.2-3.6 um, so this work may be low there. Open.
+- [x] u1, u2 (Coulombe et al.) rerun, all 150 bins: red depths change -10 to -38 ppm (median per band), opposite to closing the gap. 3.2-3.6 um would need u1+u2 ~0.06 against 0.22 +- 0.04. Limb darkening parametrisation does not explain the 2.8-4 um offset in these 0.04 um fits. Next: CRDS curve through juliet, one level per mode.
 

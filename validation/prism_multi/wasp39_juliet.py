@@ -147,13 +147,12 @@ def trend(reg, pars):
 INAME = 'JW'
 
 
-def priors(t0, white):
+def priors(t0, white, u_law=False):
     """Prior dictionary for juliet."""
     p = {
         'P_p1': ('fixed', PER), 'ecc_p1': ('fixed', 0.), 'omega_p1': ('fixed', 90.),
         'a_p1': ('fixed', A_RS), 'b_p1': ('fixed', A_RS*np.cos(np.radians(INC))),
         'p_p1': ('uniform', [0.05, 0.25]),
-        f'q1_{INAME}': ('uniform', [0., 1.]), f'q2_{INAME}': ('uniform', [0., 1.]),
         f'mdilution_{INAME}': ('fixed', 1.), f'mflux_{INAME}': ('normal', [0., 0.01]),
         f'sigma_w_{INAME}': ('loguniform', [1., 1e4]),
         f'GP_sigma_{INAME}': ('loguniform', [1e-6, 1e-2]),  # relative flux here, not ppm
@@ -162,6 +161,10 @@ def priors(t0, white):
         f'ramptau_{INAME}': ('loguniform', [3e-3, 0.2]),
     }
     p['t0_p1'] = ('normal', [t0, 0.01]) if white else ('fixed', t0)
+    if u_law:    # Coulombe, Roy & Benneke: wide priors on u1, u2, no boundary at weak limb darkening
+        p[f'u1_{INAME}'] = p[f'u2_{INAME}'] = ('uniform', [-3., 3.])
+    else:        # Kipping (2013)
+        p[f'q1_{INAME}'] = p[f'q2_{INAME}'] = ('uniform', [0., 1.])
     return {k: dict(distribution=d, hyperparameters=h) for k, (d, h) in p.items()}
 
 
@@ -186,7 +189,7 @@ def fit(inst, which, nlive=500, sampler='dynamic_dynesty', tag=''):
     folder = OUT/f'tmp_{name}'
     shutil.rmtree(folder, ignore_errors=True)
     t_start = time.time()
-    ds = juliet.load(priors=priors(t0, which == 'white'), t_lc={INAME: tt}, y_lc={INAME: yy},
+    ds = juliet.load(priors=priors(t0, which == 'white', tag.startswith('_u')), t_lc={INAME: tt}, y_lc={INAME: yy},
                      yerr_lc={INAME: np.full(len(tt), e)}, GP_regressors_lc={INAME: reg},
                      non_linear_functions={INAME: dict(function=trend, regressor=reg, multiplicative=True)},
                      out_folder=str(folder), verbose=False)
@@ -202,8 +205,9 @@ def fit(inst, which, nlive=500, sampler='dynamic_dynesty', tag=''):
                   open(OUT/f'white_{inst}.json', 'w'))
     shutil.rmtree(folder, ignore_errors=True)
     d = 1e6*s['p_p1']**2
-    print(f'{name}: depth {np.median(d):.0f} +- {np.std(d):.0f} ppm, q1 {np.median(s[f"q1_{INAME}"]):.2f}, '
-          f'q2 {np.median(s[f"q2_{INAME}"]):.2f}, jitter {np.median(s[f"sigma_w_{INAME}"]):.0f}, '
+    a_, b_ = ('u1', 'u2') if tag.startswith('_u') else ('q1', 'q2')
+    print(f'{name}: depth {np.median(d):.0f} +- {np.std(d):.0f} ppm, {a_} {np.median(s[f"{a_}_{INAME}"]):.2f}, '
+          f'{b_} {np.median(s[f"{b_}_{INAME}"]):.2f}, jitter {np.median(s[f"sigma_w_{INAME}"]):.0f}, '
           f'GP {1e6*np.median(s[f"GP_sigma_{INAME}"]):.0f} ppm, rho {np.median(s[f"GP_rho_{INAME}"]):.3f} d, '
           f'formal {1e6*e:.0f}, clipped {(~keep).sum()}, max logL {s["loglike"].max():.1f}, lnZ {res.posteriors["lnZ"]:.1f}, '
           f'{time.time() - t_start:.0f} s', flush=True)

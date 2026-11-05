@@ -299,6 +299,29 @@ What was tested:
 
 ---
 
+## WASP-39 b: does the limb darkening parametrisation explain the red offset? (4 November, added later)
+
+Suggested test: Coulombe, Roy & Benneke (arXiv:2409.03812), who find that Kipping's q1, q2 bias radii low when limb darkening is weak, by about 0.8 sigma. All 150 bins were refitted with u1, u2 uniform on [-3, 3], other settings unchanged. Code: `validation/prism_multi/wasp39_ld_compare.py`, `wasp39_ld_sensitivity.py`; numbers in `validation/runs/wasp39/juliet/ld_compare.txt`, posteriors `post_*_u.npz`.
+
+![u1 u2 fits](validation/prism_multi/doc/brainstorm/fig_w39_juliet_u.png)
+
+**It doesn't explain the offset in these fits.** That bias would make the u1, u2 depths deeper. In the red they move slightly the other way, so the gap widens a little:
+
+| PRISM band (um) | Median change, u1,u2 minus q1,q2 (ppm) | Share of posterior physical | Gap to Rustamkulov, q1,q2 to u1,u2 (ppm) |
+|---|---|---|---|
+| 2.8-3.2 | -38 | 0.73 | +175-190 to +219-234 |
+| 3.2-3.6 | -10 | 0.84 | +278-301 to +293-315 |
+| 3.6-4.0 | -19 | 0.53 | +116-163 to +141-188 |
+
+- **Limb darkening is detected per bin.** u1 + u2 is about 0.22 with a posterior width of about 0.04 at 3.2-3.6 um, so these 0.04 um fits aren't at zero limb darkening, where the paper's bias is largest. Fits at finer bins could behave differently.
+- **Closing the gap by limb darkening alone:** from the posteriors, depth changes by about -1850 ppm per unit of u1 + u2 at 3.2-3.6 um. +300 ppm would need u1 + u2 of about 0.06, or 4.5 sigma per bin. At 2.8-3.2 and 3.6-4.0 um it takes about 2 sigma per bin. Linear estimate.
+- **PRISM - SOSS is unchanged at 0.86-2.06 um:** chi2 27.9/28, against 27.6/28. 0.2 um bins: 50 ppm against 49.
+- **SOSS at its red end moves:** -32 ppm at 2.5-2.8 um, and the last bins move much more (2.82 um by more than +300 ppm, with a very large error). Scatter at 2.06-2.8 um against PRISM rises from 153 to 174 ppm.
+
+Still possible: fixed limb darkening at published values. Carter et al.'s own fit-to-fixed differences are about 40-90 ppm in these bands, so that would be a partial effect at most.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
