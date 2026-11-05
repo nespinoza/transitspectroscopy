@@ -239,7 +239,7 @@ With 3 reads the slope against the factor is 0.98 and the column is close to noi
 
 ## WASP-39 b with juliet: PRISM against SOSS (4 November, added later)
 
-Code: `validation/prism_multi/wasp39_juliet.py`, `wasp39_juliet_all.sh`, `wasp39_juliet_plot.py`; products in `validation/runs/wasp39/juliet/` (`spectra.npz`, `stats.txt`).
+Full description: `validation/prism_multi/doc/wasp39_juliet_model.pdf`. Code: `validation/prism_multi/wasp39_juliet.py`, `wasp39_juliet_all.sh`, `wasp39_juliet_plot.py`, `wasp39_juliet_report.py`; products in `validation/runs/wasp39/juliet/` (`spectra.npz`, `stats.txt`).
 
 ![WASP-39 juliet spectra](validation/prism_multi/doc/brainstorm/fig_w39_juliet.png)
 
@@ -255,7 +255,7 @@ Same model for both, in 0.04 um bins, each fitted with dynesty's dynamic nested 
 | 2.06-2.80 | 18 | -15 +- 34 | not computed | not computed | 10.9/17 |
 
 - **Errors grew.** Median PRISM error at 0.86-2.06 um is 68 ppm with juliet and 42 ppm with least squares and fixed limb darkening. The scatter is 82 ppm, where the least-squares version gave 74-82 about a cubic. So the 55 ppm excess is now covered by the errors; it has not been removed.
-- **0.2 um bins, 0.86-2.06 um:** 49 ppm scatter against 37 expected, treating bins as independent, which SOSS bins aren't quite.
+- **0.2 um bins, 0.86-2.06 um:** 49 ppm scatter against 37 expected, treating bins as independent, which SOSS bins aren't quite. That's larger than the 17-29 ppm of the least-squares version. Free limb darkening per bin is one candidate, and the SOSS reference also differs (sharp bins then, line profile now); neither is tested.
 - **Offset in the blue.** Below 0.86 um PRISM is 132 +- 37 ppm deeper than SOSS. This is SOSS order 2, and I don't know the cause.
 - **Limb darkening agrees without being tied together.** q1 at 0.86-2.06 um: medians 0.141 and 0.140, r = 0.96, rms difference 0.014.
 - **PRISM extends the spectrum** to 4.34 um, with a sharp rise at 4.2-4.34 um, as expected for CO2. No SOSS comparison exists past 2.8 um.
