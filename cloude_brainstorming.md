@@ -322,6 +322,42 @@ Still possible: fixed limb darkening at published values. Carter et al.'s own fi
 
 ---
 
+## WASP-39 b: published PRISM light curves fitted with the same juliet model (5 November, added later)
+
+Data: Zenodo 7388032 (Rustamkulov et al. 2023, per column and integration) and 10161743 (Carter et al. 2024, 147 channels; 98 used). Code: `validation/prism_multi/wasp39_lit_map.py`, `wasp39_lit_prepare.py`, `wasp39_lit_all.sh`, `wasp39_lit_compare.py`; numbers in `validation/runs/wasp39/juliet/lit_compare.txt`, `lit_map.json`. All 474 fits succeeded.
+
+![Same model](validation/prism_multi/doc/brainstorm/fig_w39_lit_fits.png)
+
+Same blocks, same q1/q2 priors, exponential + GP, jitter, orbit and sampler. For the four Rustamkulov sets, the same columns in the same 0.04 um bins, with the same flux weights. Column and time mapping come from shared photon noise (r 0.6-0.7 at the right column, about 0.03 one away). Differences: their formal errors aren't published, so point-to-point scatter is used; Tiberius has 973 blocks, not 1024; the slope factor applies only to ours; Carter channels stay as published and aren't on our bins.
+
+**The red gap is in the light curves, not the fits.** Same model, minus our PRISM (ppm):
+
+| Reduction | 1.64-2.06 | 2.06-2.5 | 2.5-2.8 | 2.8-3.2 | 3.2-3.6 | 3.6-4.0 | 4.0-4.34 |
+|---|---|---|---|---|---|---|---|
+| FIREFLy | +43 | +47 | +132 | +147 | +264 | +198 | +137 |
+| Eureka | -41 | +47 | +144 | +265 | +307 | +211 | +175 |
+| T-shirt | +10 | +30 | +120 | +174 | +236 | +148 | +89 |
+| Tiberius | +5 | +1 | +104 | +183 | +168 | +54 | -62 |
+| Carter | +22 | +63 | +166 | +169 | +259 | +202 | +134 |
+
+- This also removes the fairness caveat on the earlier comparison with SOSS: the published curves now share our model, bins and SOSS. Below 2.8 um this work is still closest:
+
+| 0.86-2.06 um, against SOSS | Scatter (expected) | chi2 / 28 | 0.2 um bins, scatter (expected) |
+|---|---|---|---|
+| This work | 82 (80) | 27.6 | 49 (37) |
+| FIREFLy | 154 (94) | 83.0 | 70 (43) |
+| T-shirt | 163 (101) | 72.6 | 77 (49) |
+| Tiberius | 156 (90) | 93.5 | 77 (42) |
+| Eureka | 170 (104) | 79.3 | 107 (50) |
+
+- **Fit choices do matter for levels.** Carter's published PRISM sits 200 to 270 ppm above its own curves refitted here at most wavelengths; refitted, it joins the Rustamkulov group.
+- **Reductions differ by up to about 240 ppm at 3.6-4.3 um under one model,** with Tiberius lowest. So reduction choices alone move this band.
+- **Limb darkening agrees** across all of them under this model (q1 about 0.05 at 3.2-3.6 um), so it isn't what separates them.
+
+**Next:** the CRDS-curve light curves through this model. Prediction from the least-squares test: raw CRDS should land on the published group, and the slope factor should bring it back to ours.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

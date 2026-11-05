@@ -178,7 +178,7 @@ def fit(inst, which, nlive=500, sampler='dynamic_dynesty', tag=''):
     if done.exists():
         return
     if which == 'white':
-        y, e, t0 = z['white'], float(z['white_err']), T0S[inst]
+        y, e, t0 = z['white'], float(z['white_err']), T0S.get(inst, T0S['prism'])
     else:
         i = int(which)
         y, e = z['flux'][i], float(z['err'][i])
