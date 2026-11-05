@@ -261,6 +261,44 @@ Same model for both, in 0.04 um bins, each fitted with dynesty's dynamic nested 
 - **PRISM extends the spectrum** to 4.34 um, with a sharp rise at 4.2-4.34 um, as expected for CO2. No SOSS comparison exists past 2.8 um.
 - **Not tested:** the shared orbit is fixed, and the first 1000 integrations of PRISM are skipped.
 
+## WASP-39 b against the published PRISM spectra (4 November, added later)
+
+Code: `validation/prism_multi/wasp39_literature.py`, `wasp39_benchmark.py`, `wasp39_red_check.py`; numbers in `validation/runs/wasp39/juliet/literature.txt`, `benchmark.txt`, `red_check.txt`. Published data: Rustamkulov et al. 2023 (Zenodo 7388032), Carter et al. 2024 (Zenodo 10161743; only the spectra were fetched). Neither is in the repository.
+
+![Published PRISM spectra](validation/prism_multi/doc/brainstorm/fig_w39_literature.png)
+
+**Below 2.8 um, this work is closest to SOSS.** Difference from the same SOSS reference, 0.86-2.06 um, 0.12 um bins, one level removed:
+
+| Spectrum | Scatter (ppm) | Expected (ppm) | chi2 / 9 |
+|---|---|---|---|
+| This work | 52 | 45 | 11.8 |
+| Tshirt | 93 | 47 | 37.0 |
+| FIREFLy | 103 | 45 | 52.2 |
+| Tiberius | 130 | 47 | 91.1 |
+| Eureka | 160 | 44 | 129.2 |
+
+The comparison favours this work in two ways: its PRISM and SOSS share a fit model, orbit and line profile, while the published spectra have their own, and their grids (0.05-0.07 um near 1.2 um) are binned by a plain mean. So part of the gap may not be data quality.
+
+**From 2.8 to 4 um this work is 140-300 ppm shallower than all four, which agree with each other.** Weighted mean differences, published minus this work:
+
+| Spectrum | 2.5-2.8 | 2.8-3.2 | 3.2-3.6 | 3.6-4.0 | 4.0-4.3 |
+|---|---|---|---|---|---|
+| Rustamkulov, range of four | +138 to +256 | +175 to +190 | +278 to +301 | +116 to +163 | -21 to +88 |
+| Carter G395H, fixed LD | +482 | +59 | +271 | +156 (NRS1), +100 (NRS2) | -19 |
+| Carter NIRCam, fixed LD | +27 | -31 | +142 | -19 | no data |
+
+What was tested:
+
+- **Not sky in the slit, reset anchoring, or read limit.** Rows +-3 to +-7 agree within about 20 ppm; slopes-only behaves the same.
+- **Not juliet alone.** The tilt is also in the least-squares fits. A quadratic baseline moves all bands by about 170 ppm, and matches the juliet level closely, so absolute levels between studies mean little.
+- **The non-linearity curve matters, and the slope factor corrects it.** With the CRDS 0024 mean curve, raw depths follow the published shape, about 140-250 ppm above them at all bands from 1.64 to 4.3 um. The ramps then aren't straight: its factor is about 1.009 at 2.8-4 um. After the factor, lamp and 0024 agree: mean -31, rms 39 ppm per bin.
+
+**Reading (a hypothesis, not established):** a CRDS-linearised PRISM spectrum may be inflated by up to about 1% (about 200 ppm) at low charge in the red, because the curve isn't straight there, and the published reductions used CRDS corrections. NIRCam supports this at 2.8-3.2 and 3.6-4 um, within about 30 ppm. But at 3.2-3.6 um NIRCam and G395H also sit 140-305 ppm above this work, and G395H is 60-270 ppm above it across the band, so this work could also be low. I didn't read which linearity files each published reduction used, and modes have their own offsets.
+
+**To settle it:** run a CRDS-curve PRISM through the juliet model, and compare with G395H and NIRCam over 2.8-4 um with one common level per mode.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

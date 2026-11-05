@@ -1775,3 +1775,8 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 
 - [x] wasp39_juliet.py: PRISM 94 bins and SOSS 56 bins, all fits succeeded, dynesty dynamic, free LD, exponential + GP, jitter. 0.86-2.06 um: mean -26 +- 15 ppm, scatter 82 vs expected 80, chi2 27.6/28. Errors grew (68 vs 42 ppm for PRISM), scatter unchanged. Below 0.86 um: +132 +- 37 ppm, unexplained.
 
+## 2026-11-04: WASP-39 b against published spectra
+
+- [x] 0.86-2.06 um in 0.12 um bins against SOSS: this work 52 ppm (chi2 11.8/9), Rustamkulov reductions 93-160 (37-129/9); the comparison favours this work (shared model and line profile).
+- [x] 2.8-4 um: this work 116-301 ppm shallower than the four published PRISM spectra. Lamp and CRDS curves agree after the slope factor (rms 39 ppm); CRDS raw follows the published shape, factor ~1.009. Hypothesis: published red inflated up to ~1%. But G395H and NIRCam are also 140-305 ppm deeper at 3.2-3.6 um, so this work may be low there. Open.
+
