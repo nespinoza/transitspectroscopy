@@ -350,7 +350,7 @@ Same blocks, same q1/q2 priors, exponential + GP, jitter, orbit and sampler. For
 | Tiberius | 156 (90) | 93.5 | 77 (42) |
 | Eureka | 170 (104) | 79.3 | 107 (50) |
 
-- **Fit choices do matter for levels.** Carter's published PRISM sits 200 to 270 ppm above its own curves refitted here at most wavelengths; refitted, it joins the Rustamkulov group.
+- **Fit choices do matter for levels.** Carter's published PRISM sits 46 to 273 ppm above its own curves refitted here (median about 180), depending on the band; refitted, it joins the Rustamkulov group.
 - **Reductions differ by up to about 240 ppm at 3.6-4.3 um under one model,** with Tiberius lowest. So reduction choices alone move this band.
 - **Limb darkening agrees** across all of them under this model (q1 about 0.05 at 3.2-3.6 um), so it isn't what separates them.
 
