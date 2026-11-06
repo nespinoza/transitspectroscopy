@@ -416,6 +416,35 @@ All with the lamp curve and the same juliet model, 94 bins each, all fits succee
 
 ---
 
+## WASP-39 b: can groups past the 53 kDN limit be recovered? (6 November, added later)
+
+Code: `validation/prism_multi/wasp39_above_limit.py`, `wasp39_above_limit2.py`, `wasp39_above_limit3.py`; numbers in `validation/runs/wasp39/juliet/above_limit*.txt`. Least-squares fits, not juliet.
+
+![Response](validation/prism_multi/doc/brainstorm/fig_w39_above_response.png)
+
+**Not with the data we have.** The transit-as-slower-ramp argument doesn't need straight ramps, and past the limit the response is stable within a visit, but we can't learn it per column to the precision needed.
+
+| Attempt, 0.86-2.06 um against SOSS | chi2 / 28 |
+|---|---|
+| Current, limit 53 kDN | 48.8 |
+| Limit 56 kDN with the slope factor | 33541 |
+| Limit 70 kDN (all groups) with the slope factor | 86779 |
+| All groups, response learned from other columns of similar charge | 23610 |
+
+- **Dimming past the limit falls in steps,** measured to about 0.2% in stacked columns: for columns 105-121 relative to group 1, 1.00, 1.00, 0.86, 0.85, 0.70. The slope from increments predicts 1.00, 0.96, 0.91, 0.82, 0.72: off by several percent. Five groups are too coarse for that, and the steps follow fills.
+- **No simple law:** at equal charge in group 1, columns differ by 5-10%. A 5% response error is about 1000 ppm.
+- **No transfer between stars:** WASP-39 against WASP-6, two-group columns: r 0.02-0.31 at group 3, 0.10-0.13 at group 4, differences 5-10%.
+- **Within one transit it's circular:** a column's own response comes from its usable groups, so late groups then add no independent depth.
+- **Lamp:** uniform light can't reproduce a star's sharp profile, so it wouldn't give this response (reasoned, not tested).
+
+**Best case if the response were known exactly (WASP-39, 1.0-1.32 um):** noise per block 525 to 432 ppm with weights set at 30 blocks, or 538 to 317 with weights set per block; at 30 blocks 84 to 44 ppm. These are upper bounds: the weights are fitted to the same noise with few samples, and the 120-block values rest on few points after a quadratic baseline. An earlier fit with a learned response showed almost no change in depth error (42 to 41 ppm), which isn't reconciled with this.
+
+**TRAPPIST-1 (one visit, response borrowed by charge from WASP-39, noise only):** noise ratio 0.84 at 1.0-1.32 um, 0.94-0.99 elsewhere. Small gain.
+
+**Idea not tested:** a star with many transits at the same pointing shares a response across transits, so late groups could add information as transits accumulate. TRAPPIST-1 visits shift by up to 5 columns, and the gain is small.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

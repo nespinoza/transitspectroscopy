@@ -1794,3 +1794,7 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 
 - [x] 282 juliet fits. 0.86-2.06 um chi2/28 against SOSS: per-pixel limit 13319; free intercept or stcal with column limit, no factor ~147; with factor ~43; zero point + factor 27.6. Algorithm hardly matters; factor largest gain; limit per column required. Red offset unaffected. Summary PDF updated.
 
+## 2026-11-06: groups past the limit
+
+- [x] Tested: higher limits with the factor fail (chi2/28 33541 at 56 kDN, 86779 at 70); response learned from similar columns fails (23610), column scatter 5-10%; response doesn't repeat in WASP-6. Best case with a perfect response: noise ratio ~0.6-0.8 for WASP-39 in the saturated band (upper bound), ~0.84 at best for TRAPPIST-1. Not recoverable with current data.
+
