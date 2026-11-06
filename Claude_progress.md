@@ -1790,3 +1790,7 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 
 - [x] validation/prism_multi/doc/wasp39_prism_summary.pdf for general JWST users: method, slope factor, shared curve against per-pixel, fit, comparisons, what is and isn't known. Rebuild: wasp39_summary_figs.py, then wasp39_summary_report.py.
 
+## 2026-11-06: zero point and pipeline ramp fit
+
+- [x] 282 juliet fits. 0.86-2.06 um chi2/28 against SOSS: per-pixel limit 13319; free intercept or stcal with column limit, no factor ~147; with factor ~43; zero point + factor 27.6. Algorithm hardly matters; factor largest gain; limit per column required. Red offset unaffected. Summary PDF updated.
+

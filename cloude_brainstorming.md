@@ -392,6 +392,30 @@ So the factor removes most of the damage from the CRDS curve, and the lamp curve
 
 ---
 
+## WASP-39 b: zero point and pipeline ramp fit (6 November, added later)
+
+All with the lamp curve and the same juliet model, 94 bins each, all fits succeeded. The pipeline fit is stcal OLS_C with optimal weighting, on our linearised, cleaned blocks with a 53 kDN limit; it is not the full pipeline. Code: `validation/prism_multi/wasp39_zero_prepare.py`, `wasp39_zero_all.sh`, `wasp39_zero_compare.py`; numbers in `validation/runs/wasp39/juliet/zero_compare.txt`.
+
+![Zero point](validation/prism_multi/doc/brainstorm/fig_w39_zero.png)
+
+| 0.86-2.06 um, against SOSS | Scatter (expected) | chi2 / 28 | 0.2 um bins |
+|---|---|---|---|
+| Pipeline fit, limit per pixel | 3395 (197) | 13319 | 1467 (90) |
+| Free intercept, no factor | 194 (85) | 147.6 | 69 (38) |
+| Pipeline fit, column limit, no factor | 192 (86) | 147.1 | 71 (38) |
+| Free intercept + factor | 103 (85) | 42.4 | 50 (39) |
+| Pipeline fit, column limit + factor | 103 (86) | 43.2 | 55 (38) |
+| Zero point + factor (current) | 82 (80) | 27.6 | 49 (37) |
+
+- **Ranking:** a limit per column is required; then the slope factor; the zero point and the lamp curve add smaller gains; the ramp-fit algorithm hardly matters.
+- **Limit per pixel:** about +6000 ppm at 0.86-1.64 um, up to about +10000; fine beyond about 1.9 um. Corrects my earlier guess that flagging changing between blocks or stcal's weights were to blame: a plain line per pixel gives the same, and only 9 pixels change groups.
+- **Zero point:** errors 62 against 72 ppm at 0.86-1.32 um. But larger at 1.64-2.8 um (for example 71 against 65, 138 against 122), possibly slow zero-level noise, not established. Mean against SOSS is -26 +- 15 with it, -1 without. 0.2 um scatter unchanged.
+- **Red offset:** free intercept moves 2.8-4 um by -57 to +17 ppm per band; it isn't the cause.
+- **Corrected claim:** the summary PDF said the zero point is what lets two-group columns give a measurement. Not so: a free line through two groups works too, with more noise. Fixed.
+- **Credit:** Rustamkulov et al. and Carter et al. already flag whole columns (Carter et al., Extended Data Figure 6 caption). Our CRDS, no-factor run has that limit and sits at their level, so the limit alone isn't the gain.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

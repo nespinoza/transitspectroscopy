@@ -71,7 +71,7 @@ image('fig_w39_juliet.png', 'Figure 1. WASP-39 b. Top: PRISM (this work) and SOS
 p_('1. The problem', h1)
 p_('A NIRSpec detector records the charge in each pixel non-destructively, several times per integration: the “ramp”. WASP-39 is bright enough that with only 5 groups per integration, the brightest pixels near 1 µm reach their limit by group 3. Most of the light in a PRISM column lands on two or three pixels, so these are the pixels that matter most.')
 image('fig_s_detector.png', 'Figure 2. The real WASP-39 data. Top: charge at the end of the integration, with the spectrum running left to right. Bottom: groups we can use per column before any pixel gets too full. In 33 columns (0.94–1.5 µm) only two are usable.')
-p_('The usual approach is to flag saturated groups and fit a slope to the rest. In this data that gives 154 ppm of scatter against SOSS per 0.04 µm bin, where about 56 ppm would be expected from noise. The method described here brings that to about 80 ppm. With the fuller noise model of Section 7, that’s within the errors (Section 8 has the caveats).')
+p_('A standard treatment cuts the same groups around the saturated region, applies the CRDS non-linearity correction and fits slopes. In this data that gives 154 ppm of scatter against SOSS per 0.04 µm bin, in a least-squares fit, where about 56 ppm would be expected from noise. The method described here brings that to about 80 ppm. With the fuller noise model of Section 7, that’s within the errors (Section 8 has the caveats).')
 
 p_('2. What happens as a pixel fills', h1)
 p_('Two things happen together:')
@@ -84,8 +84,8 @@ p_('3. The method', h1)
 for s in ('<b>Remove the bias.</b> Subtract the CRDS superbias, then subtract the 1/f noise using rows outside the slit image. Average every 20 integrations, rejecting cosmic rays.',
           '<b>Correct non-linearity with one shared curve.</b> Every pixel goes through the same curve, measured from the in-flight lamp (Section 4).',
           '<b>Sum across rows.</b> Rows ±5 around the trace, per column and group. Charge moving along the column no longer matters.',
-          '<b>Stop in time.</b> Use a group only if no pixel in that column or the two beside it has passed 53 kDN.',
-          '<b>Fit a straight line through zero.</b> We know where each ramp starts, at the reset, and that’s what lets a column with only two groups still give a measurement. A slow drift in the zero level through the visit is measured from fainter columns and removed.',
+          '<b>Stop in time, per column.</b> Use a group only if no pixel in that column or the two beside it has passed 53 kDN, and use the same groups for every pixel in the column. Flagging whole columns isn’t new: Rustamkulov et al. and Carter et al. flag a column when its central row saturates.',
+          '<b>Fit a straight line through zero.</b> We know where each ramp starts, at the reset, so the line needn’t have a free intercept. This adds information when few groups are usable; Section 9 shows how much it helps. A slow drift in the zero level through the visit is measured from fainter columns and removed.',
           '<b>Apply the slope factor,</b> per wavelength bin (Section 5).',
           '<b>Fit each bin’s light curve</b> with juliet (Section 7).'):
     b_(s)
@@ -148,7 +148,7 @@ table([['0.86–2.06 µm, against SOSS', 'Scatter (expected), ppm', 'χ² / 28',
        ['FIREFLy', '154 (94)', '83.0', '70 (43)'],
        ['Tiberius', '156 (90)', '93.5', '77 (42)']],
       [.34, .22, .12, .32])
-p_('Those light curves were made with the calibrations and methods of their time, and we haven’t checked each one’s details. So this isn’t a criticism: it shows what this estimator gains. The Carter et al. channels are on a different grid, so they aren’t in this table.')
+p_('Those light curves were made with the calibrations of their time; the in-flight lamp ramps we use date from August 2024 onward. Carter et al. also report that saturated PRISM disagrees with SOSS and ask for better non-linearity calibration. So this isn’t a criticism: it shows what the newer data and the slope factor gain. The Carter et al. channels are on a different grid, so they aren’t in this table.')
 image('fig_w39_lit_fits.png', 'Figure 8. All light curves fitted with the same model, 0.12 µm bins. Bottom: each minus ours. Below 2.5 µm everything broadly agrees; from about 2.5 µm the published curves sit above ours.', 0.92)
 p_('The red difference', h2)
 p_('Our spectrum is about 150–300 ppm shallower than these curves at 2.8–3.6 µm, and 50–210 ppm shallower at 3.6–4 µm. This band isn’t saturated, so we had to find out why. We tested it in steps:')
@@ -163,10 +163,30 @@ table([['Our method, against SOSS', '0.86–2.06 µm: χ² / 28', '2.06–2.8 µ
       [.42, .26, .32])
 p_('<b>Our reading:</b> a correction curve that leaves low-charge ramps curved, with no slope factor, makes PRISM about 1% too deep at 2.5–4 µm. <b>This is a hypothesis.</b> We haven’t checked which calibration files each published reduction used, and we used the mean of one CRDS file. SOSS supports it only up to 2.8 µm. G395H and NIRCam also sit above us at 3.2–3.6 µm, but they carry their own linearity corrections, so they’d need the same treatment to act as a fair test.')
 
+p_('What each ingredient contributes', h2)
+p_('To see what actually matters, we changed one thing at a time and ran the same fit. All rows use a limit per column unless stated. “Pipeline ramp fit” is the real stcal code used by the JWST calibration pipeline, run on the same corrected, cleaned blocks with our 53 kDN limit; it isn’t the full pipeline.')
+table([['Ramp fit, 0.86–2.06 µm against SOSS', 'Curve', 'Factor', 'Scatter (expected), ppm', 'χ² / 28'],
+       ['Pipeline ramp fit, <b>limit per pixel</b>', 'Lamp', 'No', '3395 (197)', '13319'],
+       ['Line on sums, free intercept', 'Lamp', 'No', '194 (85)', '147.6'],
+       ['Pipeline ramp fit', 'Lamp', 'No', '192 (86)', '147.1'],
+       ['Line on sums, zero point', 'CRDS', 'No', '155 (79)', '111.5'],
+       ['Pipeline ramp fit', 'Lamp', 'Yes', '103 (86)', '43.2'],
+       ['Line on sums, free intercept', 'Lamp', 'Yes', '103 (85)', '42.4'],
+       ['Line on sums, zero point', 'CRDS', 'Yes', '94 (79)', '40.4'],
+       ['<b>Line on sums, zero point (this work)</b>', '<b>Lamp</b>', '<b>Yes</b>', '<b>82 (80)</b>', '<b>27.6</b>']],
+      [.42, .09, .09, .24, .16])
+b_('<b>A limit per pixel fails badly.</b> Depths at 0.86–1.64 µm come out about 6000 ppm too deep, up to about 10000 ppm, while unsaturated light is fine. A pixel that keeps all its groups is also receiving charge from a full neighbour, and that charge changes with the star’s brightness.')
+b_('<b>The slope factor is the largest gain after that.</b> It takes χ² from about 147 to about 43.')
+b_('<b>The ramp-fit algorithm itself hardly matters.</b> The pipeline’s fit and a line on column sums agree (χ² 43.2 and 42.4), given the same groups.')
+b_('<b>The zero point and the lamp curve each help by a smaller amount.</b> The zero point takes χ² from 42.4 to 27.6 and lowers the error by about 14% at 0.86–1.32 µm. It doesn’t help everywhere: in 0.2 µm bins the scatter is unchanged (49 against 50 ppm), and depth errors are a little larger at 1.64–2.8 µm, for a reason we haven’t established.')
+b_('<b>None of these moves the red difference.</b> Removing the zero point shifts 2.8–4 µm by only −57 to +17 ppm per band.')
+image('fig_w39_zero.png', 'Figure 10. Top: depth with a free intercept, or the pipeline ramp fit, minus this work, both with a limit per column and the factor. Middle: the pipeline ramp fit with a limit per pixel; note the scale. Bottom: depth errors.', 0.9)
+p_('In practice, a large part of this gain is available with the standard ramp fit: a limit per column, the lamp curve and the slope factor reach χ² = 43.')
+
 p_('10. What we’d conclude, and what we wouldn’t', h1)
 table([['We’re confident that…', 'We don’t yet know…'],
        ['Summing corrected pixels across rows and stopping before a fill recovers the saturated band of WASP-39 b.', 'What causes the leftover ~100 ppm per column in two-group columns.'],
-       ['A slope correction is essential; it makes a large difference with either curve.', 'Whether published red spectra are too deep, or ours too shallow. G395H reduced with this method would test it.'],
+       ['A slope correction is essential, and a group limit per column is necessary but not sufficient. The ramp-fit algorithm itself matters little.', 'Whether published red spectra are too deep, or ours too shallow. G395H reduced with this method would test it.'],
        ['The in-flight lamp curve is the better of the two curves tested, in this comparison and in how straight it makes ramps in other visits.', 'Why PRISM is deeper than SOSS below 0.86 µm.'],
        ['A shared curve plus the factor beats per-pixel curves with the lamp data available today.', 'How well per-pixel curves could do with a lamp exposure that reaches 50 kDN in the blue columns; that would need new calibration data.']],
       [.5, .5])
