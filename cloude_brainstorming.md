@@ -445,6 +445,47 @@ Code: `validation/prism_multi/wasp39_above_limit.py`, `wasp39_above_limit2.py`, 
 
 ---
 
+## Back to a per-pixel model: what the slope factor really is (6 November, added later)
+
+Code: `validation/prism_multi/pixel_causes.py`, `pixel_decompose.py`, `pixel_core_curves.py`; numbers in `validation/runs/prism_multi/pixel/`. Least-squares fits per column, WASP-39 held out, no SOSS in any calibration.
+
+**The factor's column pattern is one pixel per column, the brightest.** In columns 89-121, curvature between groups 1 and 2, pattern between columns:
+
+| Row | Pattern sd (DN) | Share of the column's pattern variance | r, WASP-39 against WASP-6 |
+|---|---|---|---|
+| 14 | 138 | -0.04 | +0.97 |
+| 15 (brightest) | 400 | +1.03 | +0.98 |
+| 16 | 55 | 0.00 | +0.94 |
+| Total | 351 | | +0.95 |
+
+So it isn't column-level physics, and it's fixed to the detector. Sharing with neighbours isn't what varies between columns (row 15 against 14: r -0.43).
+
+**Ruled out:** a zero-level error per pixel. Lamp-measured map: pixel MAD 20 DN, mostly noise (epochs r 0.43); about 75 DN per column, 0.16% of a two-group sum, against a 0.8% factor pattern. Applying it leaves the pattern in place (r 0.95).
+
+**Stars constrain these pixels.** 18 visits; row 15, columns 89-121: 72 samples per pixel, all 5 kDN bins to 50 kDN, 20 samples above 30 kDN from 12 visits. Rows 14 and 16 have about 2 samples above 30 kDN, so their fine structure at high charge isn't constrained.
+
+**Curves from other stars (12 visits, trace on row 15, only departure from neighbouring columns applied; two parameters per pixel):**
+- Disjoint sets of stars agree: r 0.77, 0.81, 0.89 at 20, 30, 40 kDN; sd 1.2-1.5% at 40 kDN. It's a real pixel property.
+
+| Held-out WASP-39, per column | No factor (ppm) | With factor (ppm) | Factor pattern |
+|---|---|---|---|
+| Shared curve | 177 | 121 | 0.80% |
+| Core pixel curves, row 15 | 158 | 108 | 0.48% |
+| Core pixel curves, rows 14-16 | 350 | 141 | 1.90% (unconstrained high charge) |
+
+Noise is 65 ppm. By usable groups, row 15: pattern 0.76 to 0.46% (2), 0.68 to 0.47% (3), 0.71 to 0.10% (4). With factor: 142 to 124, 73 to 66. **Partial:** in 5 column bins with no factor it's worse, 83 to 96 ppm, and no-factor scatter is still 2.4x noise.
+
+**Reading of our old per-pixel models.** They were already differentiable (JAX), so autodiff alone isn't what's new. They fitted absolute counts including groups after a fill, with per-pixel sharing freedom degenerate with non-linearity (correlation -0.84), and were never asked to match transit response.
+
+**Proposed model (Ferrer-Chavez et al. 2026 style, all on existing data):**
+1. Pre-calibrate shared parts, not on the science target: lamp curve, sharing from FLAT4 noise and slit edge.
+2. Per-pixel departures: low-dimensional (CRDS shows about 3 shapes), hierarchical prior so poorly reached pixels stay near the mean; L1 loss; below the fill only.
+3. Train on transit response too: dimming per pixel and group equals the model's Jacobian (jvp) times the bin depth, from other stars' transits, with one depth per column so the planet cancels.
+4. Injected fake transits to choose when to stop; WASP-39 and SOSS never touched in training.
+5. Success: predicted factor needs no fitting, measured factor pattern below 0.1%, chi2 near 28/28 against SOSS with no factor.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

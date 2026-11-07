@@ -1798,3 +1798,7 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 
 - [x] Tested: higher limits with the factor fail (chi2/28 33541 at 56 kDN, 86779 at 70); response learned from similar columns fails (23610), column scatter 5-10%; response doesn't repeat in WASP-6. Best case with a perfect response: noise ratio ~0.6-0.8 for WASP-39 in the saturated band (upper bound), ~0.84 at best for TRAPPIST-1. Not recoverable with current data.
 
+## 2026-11-06: back to a per-pixel model
+
+- [x] Slope factor pattern is carried by the brightest pixel (share 1.03, r 0.98 between stars). Zero map ruled out. Row 15 pixels well covered by 18 visits; rows 14, 16 not at high charge. Core curves from 12 other stars agree between disjoint sets (r 0.77-0.89); on held-out WASP-39 factor pattern 0.80 to 0.48%, no-factor scatter 177 to 158 ppm, with factor 121 to 108 (noise 65). Partial. Proposed differentiable model with Jacobian loss in cloude_brainstorming.md.
+
