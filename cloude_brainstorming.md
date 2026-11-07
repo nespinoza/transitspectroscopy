@@ -544,6 +544,28 @@ See the log `delta_wfl.log` for free width with lost charge. Previous best (`pix
 
 ---
 
+## Per-pixel model with a wall (7 November, added later)
+
+Code: `validation/prism_multi/pixel_wall.py`, plots `pixel_plots.py wall_w1`; log `validation/runs/prism_multi/pixel/wall_w1.log`; figures `validation/prism_multi/doc/pixel/*wall_w1*`. Delta-driven gradual sharing as before, plus a wall: a pixel never exceeds its limit (common level plus a per-pixel offset). Excess passes on through the same kernel shape, a fraction lost, four passes so excess moves on through full neighbours. Warm start from the delta fit; 9000 iterations, not converged.
+
+| | Delta + lost (before) | Delta + wall |
+|---|---|---|
+| Training loss | 346k | **221k** (lowest of all models) |
+| Held-out light fit, loss per value | 127 | 41 |
+| Held-out misfit, own 20-40 / 40-53 kDN | 0.18% / 0.02% | 0.32% / 0.01% |
+| Brightest pixel in held-out WASP-39 | climbs again past the plateau | flat at the plateau |
+| Dimming, columns 105-121, groups 3-5 (measured .855 .853 .703) | .865 .907 .964 | **.872 .871 .738** |
+| Depth scatter, column sums, no factor (lamp sum 166) | 265-290 | 329-388 |
+| Model factor pattern vs measured (0.80%) | 0.35%, r +0.36 | 0.08%, r +0.12 |
+
+- The cascade is reproduced: row 15 plateau, row 14 rises then stops, row 16 rises steeply.
+- The wall sits at 66.6 kDN linearised; per-pixel offsets in row 15 sd about 1 kDN. 76% of the excess passed on arrives.
+- Gate width 24 kDN: the gradual sharing is very gradual.
+- Curve above 20 kDN stays within 0.7% of the earlier lamp curve.
+- What's missing: the model's columns are too alike. Its factor pattern is 0.08%, against 0.80% measured, so depths don't improve. The per-pixel onset doesn't carry it (row 15 onset sd 4.7 kDN, no match).
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

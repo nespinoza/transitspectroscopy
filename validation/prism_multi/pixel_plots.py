@@ -25,10 +25,13 @@ import prism_colsum_lc as C  # noqa: E402
 OUT = Path('runs/prism_multi/pixel')
 DOC = Path('prism_multi/doc/pixel')
 DOC.mkdir(parents=True, exist_ok=True)
-TAG = 'wfl'
-z = np.load(OUT/f'delta_{TAG}.npz')
+TAG = sys.argv[1] if len(sys.argv) > 1 else 'wfl'
+WALL = TAG.startswith('wall_')
+z = np.load(OUT/(f'{TAG}.npz' if WALL else f'delta_{TAG}.npz'))
+SUF = '_' + TAG if WALL else ''
 rows, cols, Q_p, c_, h_, tau = z['rows'], z['cols'], z['q'], z['c'], z['h'], float(z['tau'])
 x_ = z['x']
+NH = len(z['h'])
 NR, NC = len(rows), len(cols)
 SC, SIG, DW, RK, PAD, XLAMP = 6e4, 3., 100., 2, 4, 2e4
 C0, C1 = 90, 126
@@ -122,14 +125,31 @@ def model_t(lam, t):
     K = kernel(hj)
     gate = jax.nn.sigmoid((Q - qj)/jnp.exp(hj[6]))
     keep = jax.nn.sigmoid(hj[5])
+    keep_g = 1. if WALL else keep
 
     def step(S, o):
         k_, dr, dc, ok_ = o
         dQ = DW*jax.nn.softplus((Q - jnp.roll(Q, (-dr, -dc), axis=(1, 2)))/DW)
         F = k_*gate*dQ*ok_
-        return S - F + keep*jnp.roll(F, (dr, dc), axis=(1, 2)), None
+        return S - F + keep_g*jnp.roll(F, (dr, dc), axis=(1, 2)), None
 
-    return jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0], Q
+    S = jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
+    if not WALL:
+        return S, Q
+    Wl = float(z['WBASE']) + 2e3*hj[7] + 1e3*jnp.asarray(z['wq'])
+    Kn = K/K.sum()
+
+    def wall_pass(S, _):
+        E = 100.*jax.nn.softplus((S - Wl)/100.)
+
+        def move(acc, o):
+            k_, dr, dc, ok_ = o
+            return acc + jnp.roll(k_*E*ok_, (dr, dc), axis=(1, 2)), None
+
+        arrive = jax.lax.scan(move, jnp.zeros_like(S), (Kn, ODR, ODC, OK_))[0]
+        return S - E + keep*arrive, None
+
+    return jax.lax.scan(wall_pass, S, None, length=4)[0], Q
 
 
 MEANS = ('wasp39', 'trappist1a', 'trappist1b', 'trappist1c', 'trappist1d')
@@ -153,7 +173,7 @@ def load(k):
 
 
 V = {k: load(k) for k in TRAIN + ['wasp39']}
-off = 3 + 7 + 1 + NR*NC
+off = 3 + NH + 1 + NR*NC + (NR*NC if WALL else 0)
 LAM = {}
 for k in TRAIN:
     LAM[k] = np.exp(x_[off:off + NR*NC].reshape(NR, NC))
@@ -174,7 +194,7 @@ NICE = {'trappist1a': 'TRAPPIST-1 visit 1', 'trappist1b': 'TRAPPIST-1 visit 2', 
         'toi3714': 'TOI-3714', 'toi3984': 'TOI-3984', 'kepler51': 'Kepler-51', 'lp791': 'LP 791-18', 'ph2a': 'PH2', 'wasp6': 'WASP-6', 'wasp19a': 'WASP-19', 'wasp39': 'WASP-39 (held out)'}
 fitm = (cols >= C0) & (cols < C1)
 misses = {}
-with PdfPages(DOC/'linear_vs_observed.pdf') as pdf:
+with PdfPages(DOC/f'linear_vs_observed{SUF}.pdf') as pdf:
     for k in ['wasp39'] + TRAIN:
         m = V[k]
         ng = m.shape[0]
@@ -220,7 +240,7 @@ with PdfPages(DOC/'linear_vs_observed.pdf') as pdf:
         fig.tight_layout()
         pdf.savefig(fig, dpi=120)
         if k == 'wasp39':
-            fig.savefig(DOC/'linear_vs_observed_wasp39.png', dpi=120)
+            fig.savefig(DOC/f'linear_vs_observed_wasp39{SUF}.png', dpi=120)
         plt.close(fig)
         mid = np.abs(m[:, ir, ic] - Xk[:, ir, ic])
         adj = np.abs(np.array([m[:, ir + a0, ic + b0] - Xk[:, ir + a0, ic + b0] for a0, b0 in ((1, 0), (-1, 0), (0, 1), (0, -1))]))
@@ -299,6 +319,6 @@ show(ax[2], x1pc/1e3, f'Own lamp ramp: count where the pixel departs from linear
 show(ax[3], Ar_, 'Own lamp ramp: one non-linearity coefficient per pixel (1 = shared curve). Grey: lamp too faint', cmD, 'coefficient', 0.5, 1.5)
 ax[3].set_xlabel('column')
 fig.tight_layout()
-fig.savefig(DOC/'maps.png', dpi=130)
+fig.savefig(DOC/f'maps{SUF}.png', dpi=130)
 plt.close(fig)
-(OUT/'plots.txt').write_text('\n'.join(lines) + '\n')
+(OUT/f'plots{SUF}.txt').write_text('\n'.join(lines) + '\n')
