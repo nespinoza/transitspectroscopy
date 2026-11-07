@@ -486,6 +486,38 @@ Noise is 65 ppm. By usable groups, row 15: pattern 0.76 to 0.46% (2), 0.68 to 0.
 
 ---
 
+## A simple per-pixel model: lamp curve, one halo, an onset per pixel (6 November, added later)
+
+Code: `validation/prism_multi/pixel_halo.py`; logs `validation/runs/prism_multi/pixel/halo_*.log`. Patch: rows 8-23, columns 90-125, 12 training visits, all groups, WASP-39 held out (only its light map fitted), near-L1 loss, JAX, 9163 parameters, about 4 minutes. Fits stopped at the iteration limit, not converged.
+
+Not tried before in this form. `share_exp_halo` had an exponential halo as a small side branch of a much bigger model; the hook model had 6 Chebyshev terms plus per-pixel amplitudes and sharing.
+
+Model: Q = lambda t; E = softplus(Q - q_p) per pixel; S = Q - (sum K) E + keep (K * E) - beta (gentle sharing); L(X) = S.
+
+| Variant (start q0 40-45 kDN) | Loss | Arrives | Group 2/1 dimming | Column 105-121 steps, group 3, 4, 5 (measured .86 .85 .70) |
+|---|---|---|---|---|
+| Free curve, kernel only | 398k-404k | 1 | 1.04 measured | .98 1.00 .99 |
+| Free curve, lost charge | 347k | 0.79 | 1.04 measured | .89 .91 .89 |
+| Lamp curve, kernel only | 586k | 1 | ok | .96 1.00 .99 |
+| Lamp curve, lost charge | 515k | 0.82 | ok | .89 .90 .90 |
+| Lamp curve, lost charge, sharing at noise strength | 813k | 0.81 | ok | .92 .90 .89 |
+| **Lamp curve, lost charge, sharing scale free (0.42)** | **268k** | **0.75** | ok | **.88 .90 .89** |
+
+What the data say:
+- A wall appears without being put in: total kernel 0.82-0.99, plateau scatter recovered (row 15 onset sd about 1.2 kDN).
+- About 20-25% of what's given away is lost, from fits that never saw PG 1057, where we measured about 20%.
+- Charge goes to adjacent rows, little along the row (A_c about 0).
+- The free curve moves up to 14% from the lamp curve and breaks group 2/1. So the lamp curve is kept.
+- Gentle sharing is needed, but at 0.42 of the noise-based strength. Not explained.
+- Starts matter: a 30 kDN start stuck in a bad minimum (loss 1.47M).
+
+What's still missing:
+- The last group (.70 measured, .89 model): the model has no further drop.
+- Pixels next to full ones misfit by about 4% on WASP-39, pixels at 5-20 kDN by 2.4%.
+- Depths are not yet better than the lamp sum; see the log for column-sum estimates. All-group depths scatter about 900 ppm.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
