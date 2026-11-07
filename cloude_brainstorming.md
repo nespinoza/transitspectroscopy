@@ -518,6 +518,32 @@ What's still missing:
 
 ---
 
+## Per-pixel model with delta-driven sharing (7 November, added later)
+
+Code: `validation/prism_multi/pixel_delta.py`; logs `validation/runs/prism_multi/pixel/delta_*.log`. Same patch, training visits and held-out WASP-39 as `pixel_halo.py`. Not converged (iteration caps); held-out light fits capped too.
+
+Curve: below 20 kDN three terms from the lamp (2681 pixels, rate and intercept free), fixed; above, three Chebyshev terms free. The lamp fit is within 0.6% of the earlier lamp curve.
+Sharing: F(p to q) = A_dir exp(-(r - 1)/l) gate(Q_p - q_p) softplus(Q_p - Q_q); four amplitudes, one length, onset per pixel; all charge conserved unless stated. Fits start from measured plateaus; the gate narrows in stages unless stated.
+
+Earlier single-stage runs failed for an optimiser reason: onsets stayed where they started.
+
+| Gate | Loss | Width | l (pixels) | Up, down, left, right |
+|---|---|---|---|---|
+| Staged down to 300 DN | 847k | 300 | 0.25 | .10 .16 .01 .07 (other start: .08 .13 .20 .13) |
+| Fixed | 540k | 6000 | 0.24 | .14 .20 .00 .01 |
+| Free width | 461k | 10868 | 0.01 | .23 .33 .21 .43 |
+
+See the log `delta_wfl.log` for free width with lost charge. Previous best (`pixel_halo.py`, excess kernel, lost charge, gentle sharing): 268k.
+
+- The data want sharing to switch on gradually: the loss rises as the gate narrows.
+- Charge goes to adjacent pixels only (l 0.01-0.25). Left and right are poorly determined between starts.
+- Down exceeds up by 1.3-1.6 in all runs. The earlier model did not need asymmetry; the trace sits off-centre between rows 14 and 16, so this may not be physical. Not tested.
+- Without lost charge the Jacobian stays about 1 and shows no dimming steps.
+- Held-out depths (column sums, no factor): 302-395 ppm against 166 for the lamp sum. Model factor pattern doesn't match the measured one (r -0.26 to -0.03).
+- Held-out light fits are about 10x worse per value than training and capped, so held-out depths may improve with a better fit.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
