@@ -28,7 +28,13 @@ keep = first >= 1000
 T0 = json.load(open('runs/wasp39/juliet/white_prism.json'))['t0'] - 2400000.5
 tW = tW[keep]
 ci = np.searchsorted(np.arange(16, 336), cols)
-Min = np.median(rW[keep][np.abs(tW - T0) < 0.035][:, :, :, ci], axis=0)
+blk_in = rW[keep][np.abs(tW - T0) < 0.035][:, :, :, ci]
+blk_out = rW[keep][np.abs(tW - T0) > 0.09][:, :, :, ci]
+Min = np.median(blk_in, axis=0)
+# noise of a median ramp: 1.2533 x scatter between blocks / sqrt(number of blocks)
+noise_in = 1.2533*1.4826*np.median(np.abs(blk_in - Min[None]), axis=0)/np.sqrt(len(blk_in))
+noise_out = 1.2533*1.4826*np.median(np.abs(blk_out - np.median(blk_out, axis=0)[None]), axis=0)/np.sqrt(len(blk_out))
+del blk_in, blk_out
 nin = int((np.abs(tW - T0) < 0.035).sum())
 del rW
 for rr, cc in C.HOT:
@@ -137,4 +143,12 @@ with PdfPages(DOC/f'wasp39_in_out_{TAGARG}.pdf') as pdf:
     pdf.savefig(fig, dpi=120)
     fig.savefig(DOC/f'wasp39_inout_diff_{TAGARG}.png', dpi=120)
     plt.close(fig)
+Ro, Ri = Mout - Xo, Min - Xi
+ok_ = inside[None] & np.ones((5, 1, 1), bool) & (Mout < 5.3e4) & (np.r_[np.zeros((1, NR, NC)), Mout[:-1]] < 5.3e4)
+for lab, sel in (('all pixels, groups before filling', ok_), ('rows 13-17', ok_ & (np.abs(rows - 15) <= 2)[None, :, None]), ('rows 10-12, 18-20', ok_ & (np.abs(rows - 15) >= 3)[None, :, None] & (np.abs(rows - 15) <= 5)[None, :, None])):
+    zo, zi = Ro[sel]/noise_out[sel], Ri[sel]/noise_in[sel]
+    say(f'{lab}: median |residual| out {np.median(np.abs(Ro[sel])):.0f} DN = {np.median(np.abs(zo)):.1f} x noise ({np.median(noise_out[sel]):.1f} DN); in {np.median(np.abs(Ri[sel])):.0f} DN = {np.median(np.abs(zi)):.1f} x noise ({np.median(noise_in[sel]):.1f} DN); r(in, out) {np.corrcoef(Ro[sel], Ri[sel])[0, 1]:+.3f}; in minus out: median |.| {np.median(np.abs(Ri[sel] - Ro[sel])):.0f} DN = {np.median(np.abs(Ri[sel] - Ro[sel])/np.hypot(noise_in[sel], noise_out[sel])):.1f} x noise')
+for g_ in range(5):
+    sel = ok_[g_] & (np.abs(rows - 15) <= 2)[:, None]
+    say(f'  group {g_ + 1}, rows 13-17: median |out residual| {np.median(np.abs(Ro[g_][sel])):.0f} DN, {np.median(np.abs(Ro[g_][sel]/noise_out[g_][sel])):.1f} x noise; r(in, out) {np.corrcoef(Ro[g_][sel], Ri[g_][sel])[0, 1]:+.3f}')
 (OUT/f'w39_inout_{TAGARG}.txt').write_text('\n'.join(lines) + '\n')
