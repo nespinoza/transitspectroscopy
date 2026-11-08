@@ -587,6 +587,38 @@ Code: `validation/prism_multi/pixel_residuals.py`; numbers `validation/runs/pris
 
 ---
 
+## Wall model: converged held-out test, and sharing amplitude on the difference (7 November, added later)
+
+Code: `validation/prism_multi/pixel_eval.py`, `pixel_wall.py ... dpow`; numbers in `validation/runs/prism_multi/pixel/eval_wall_*.txt`, `wall_dp.log`.
+
+| | Wall | Wall, amplitude x (difference / 20 kDN)^beta |
+|---|---|---|
+| beta | 0 | -0.12 (flow about difference^0.88) |
+| Training loss | 221k | 207k |
+| Held-out WASP-39, loss per value (converged) | 40.8 | 40.0 |
+| Depth scatter, no factor (lamp sum 166) | 365 | 357 |
+| Model factor pattern vs measured 0.80% | 0.12%, r +0.05 | 0.29%, r +0.49 |
+| Column-sum residuals repeat between visits | r +0.44 | r +0.49 |
+
+- The data barely want the amplitude to depend on the difference (beta -0.12). The fit improves 6% and the factor pattern starts to match (r +0.49), but depths don't move.
+- Held-out convergence isn't the issue: WASP-39's loss per value flattens at 40 over 30000 iterations.
+
+**Why WASP-39 fits worse: it's outside the training range.** Loss per value against how fast the brightest pixel fills (rank r 0.87):
+
+| Visit | Loss per value | Row 15 at group 1 (kDN) | Usable groups | Row 14 at last group (kDN) |
+|---|---|---|---|---|
+| Non-saturating and TRAPPIST-1 | 2.1-5.6 | 1.9-12.4 | 4-17 | 11-26 |
+| WASP-19 | 10.6 | 19.9 | 3 | 35.6 |
+| WASP-6 | 14.0 | 22.8 | 2 | 37.0 |
+| HATS-72 | 18.0 | 29.8 | 2 | 45.4 |
+| **WASP-39 (held out)** | **40.0** | 24.9 | 2 | **55.3** |
+
+WASP-39 is the only visit where the second pixel, row 14, reaches the plateau. So training never constrains a second wall, which is why the row 14 and 16 wall offsets don't move. The depth test needs exactly that regime.
+
+**Next:** train on WASP-39's out-of-transit ramps (pre-calibrating on the science target before judging, as in Ferrer-Chavez et al.), keep the transit and SOSS for the test, and check that depths don't depend on which part was used.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

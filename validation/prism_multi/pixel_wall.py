@@ -31,6 +31,7 @@ MAXIT = int(sys.argv[2])
 FROM = sys.argv[3] if len(sys.argv) > 3 else 'wfl'
 LOST = True
 NCAS, EW = 4, 100.
+DPOW = 'dpow' in sys.argv[4:]   # sharing amplitude grows as (difference / 20 kDN)^beta
 PLAT = False     # onsets start from each pixel's measured plateau where it has one
 BIG = False       # large starting amplitudes
 GWS = (6000., 2500., 1000., 300.)  # the gate narrows in stages
@@ -162,7 +163,7 @@ def model(lam, q, tau, h, ng, gw=None, wq=None):
     def step(S, o):
         k_, dr, dc, ok_ = o
         dQ = DW*jax.nn.softplus((Q - jnp.roll(Q, (-dr, -dc), axis=(1, 2)))/DW)
-        F = k_*gate*dQ*ok_
+        F = k_*gate*dQ*ok_*(jnp.exp(h[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW else 1.)
         return S - F + keep*jnp.roll(F, (dr, dc), axis=(1, 2)), None
 
     S = jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
@@ -185,7 +186,7 @@ def model(lam, q, tau, h, ng, gw=None, wq=None):
 
 # parameters: per visit lambda (scaled), q (scaled), globals
 lam0 = {k: np.maximum(V[k][0], 5.) for k in TRAIN}
-sizes = [('c', 3), ('h', 8), ('tau', 1), ('q', NR*NC), ('w', NR*NC)] + [(k, NR*NC) for k in TRAIN]
+sizes = [('c', 3), ('h', 9), ('tau', 1), ('q', NR*NC), ('w', NR*NC)] + [(k, NR*NC) for k in TRAIN]
 idx = {}
 n_ = 0
 for name, s_ in sizes:
@@ -193,7 +194,7 @@ for name, s_ in sizes:
     n_ += s_
 x0 = np.zeros(n_)
 x0[slice(*idx['c'])] = 0.
-x0[slice(*idx['h'])] = np.r_[np.log([0.3, 0.3, 0.03, 0.03, 0.7] if BIG else [0.03, 0.03, 0.01, 0.01, 0.7]), 1.5, np.log(6000.), 0.]
+x0[slice(*idx['h'])] = np.r_[np.log([0.3, 0.3, 0.03, 0.03, 0.7] if BIG else [0.03, 0.03, 0.01, 0.01, 0.7]), 1.5, np.log(6000.), 0., 0.]
 if PLAT:
     pmax = np.max([V[k].max(0) for k in TRAIN], axis=0)
     has = pmax > 53e3
@@ -232,18 +233,28 @@ vg = jax.jit(jax.value_and_grad(loss))
 t0 = time.time()
 f0, g0 = vg(jnp.asarray(x0), GWS[0])
 log(f'{n_} parameters; first evaluation {time.time() - t0:.1f} s; start loss {float(f0):.1f}')
-xw = np.load(OUT/f'delta_{FROM}.npz')['x']
 x = x0.copy()
-x[slice(*idx['c'])] = xw[0:3]
-x[slice(*idx['h'])] = np.r_[xw[3:10], 0.]
-x[slice(*idx['tau'])] = xw[10:11]
-x[slice(*idx['q'])] = xw[11:11 + NR*NC]
-o_ = 11 + NR*NC
+if FROM.startswith('wall_'):
+    xw = np.load(OUT/f'{FROM}.npz')['x']
+    nh = len(np.load(OUT/f'{FROM}.npz')['h'])
+    x[slice(*idx['c'])] = xw[0:3]
+    x[slice(*idx['h'])] = np.r_[xw[3:3 + nh], np.zeros(9 - nh)]
+    x[slice(*idx['tau'])] = xw[3 + nh:4 + nh]
+    x[slice(*idx['q'])] = xw[4 + nh:4 + nh + NR*NC]
+    x[slice(*idx['w'])] = xw[4 + nh + NR*NC:4 + nh + 2*NR*NC]
+    o_ = 4 + nh + 2*NR*NC
+else:
+    xw = np.load(OUT/f'delta_{FROM}.npz')['x']
+    x[slice(*idx['c'])] = xw[0:3]
+    x[slice(*idx['h'])] = np.r_[xw[3:10], 0., 0.]
+    x[slice(*idx['tau'])] = xw[10:11]
+    x[slice(*idx['q'])] = xw[11:11 + NR*NC]
+    o_ = 11 + NR*NC
 for k in TRAIN:
     x[slice(*idx[k])] = xw[o_:o_ + NR*NC]
     o_ += NR*NC
 WQ_CUR = jnp.zeros((NR, NC))
-log(f'warm start from delta_{FROM}; wall starts at {WBASE/1e3:.1f} kDN (linearised), common to all pixels')
+log(f'warm start from {FROM}; wall starts at {WBASE/1e3:.1f} kDN (linearised), common to all pixels')
 for gw_ in GWS:
     res = minimize(lambda v: tuple(np.asarray(a_, float) for a_ in vg(jnp.asarray(v), gw_)), x, jac=True, method='L-BFGS-B',
                    options=dict(maxiter=MAXIT//len(GWS), maxcor=30, maxfun=int(1.2*MAXIT/len(GWS))))
@@ -256,6 +267,7 @@ c, h, tau, q, WQ_CUR = unpack(jnp.asarray(x))
 Au, Ad, Al, Ar_, ell = np.exp(np.asarray(h[:5]))
 log(f'gate width {float(np.exp(h[6])) if WFREE else GWS[-1]:.0f} DN')
 wl_ = np.asarray(WBASE + 2e3*h[7] + 1e3*WQ_CUR)
+log(f'difference power beta {float(h[8]):+.3f}' if DPOW else 'difference power off')
 log(f'wall: common {float(WBASE + 2e3*h[7])/1e3:.2f} kDN linearised = {float(np.interp(WBASE + 2e3*h[7], Lnp(np.linspace(0, 7e4, 7001)), np.linspace(0, 7e4, 7001)))/1e3:.2f} kDN recorded; row 15 sd {wl_[list(rows).index(15), PAD:-PAD].std():.0f} DN; rows 14, 16 sd {wl_[(rows == 14) | (rows == 16)][:, PAD:-PAD].std():.0f} DN; arrives {float(jax.nn.sigmoid(h[5])):.3f}')
 keep_ = float(jax.nn.sigmoid(h[5])) if LOST else 1.
 K = np.asarray(kernel(h))

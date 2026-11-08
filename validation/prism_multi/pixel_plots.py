@@ -130,7 +130,7 @@ def model_t(lam, t):
     def step(S, o):
         k_, dr, dc, ok_ = o
         dQ = DW*jax.nn.softplus((Q - jnp.roll(Q, (-dr, -dc), axis=(1, 2)))/DW)
-        F = k_*gate*dQ*ok_
+        F = k_*gate*dQ*ok_*(jnp.exp(hj[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if len(z['h']) > 8 and float(z['h'][8]) != 0. else 1.)
         return S - F + keep_g*jnp.roll(F, (dr, dc), axis=(1, 2)), None
 
     S = jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
