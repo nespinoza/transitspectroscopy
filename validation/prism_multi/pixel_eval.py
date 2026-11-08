@@ -97,6 +97,12 @@ for lab, v_ in est.items():
     x = 1e6*v_[sel] - truth[sel]
     cu = x - np.polyval(np.polyfit(W_, x, 2), W_)
     say(f'depth, {lab:30s}: mean {x.mean():+6.0f}, scatter about a quadratic {cu.std():4.0f} ppm')
+for lo_, hi_ in ((90, 108), (108, 126)):
+    sh = np.nonzero((cols >= lo_) & (cols < hi_))[0]
+    for lab, v_ in est.items():
+        x = 1e6*v_[sh] - truth[sh]
+        cu = x - np.polyval(np.polyfit(wl[sh], x, 2), wl[sh])
+        say(f'  columns {lo_}-{hi_ - 1}, {lab:30s}: mean {x.mean():+6.0f}, scatter {cu.std():4.0f} ppm')
 kmod = np.array([(np.arange(1., allow[:, j].sum() + 1)*J[:allow[:, j].sum(), rs, j].sum(1)).sum()/(np.arange(1., allow[:, j].sum() + 1)*Sw[:allow[:, j].sum(), rs, j].sum(1)).sum() for j in range(NC)])
 km = np.load('runs/prism_multi/brainstorm/wasp39_kappa.npz')
 kap = np.interp(cols, km['wasp39_cols'], km['wasp39_k'])

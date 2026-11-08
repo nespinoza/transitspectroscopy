@@ -619,6 +619,25 @@ WASP-39 is the only visit where the second pixel, row 14, reaches the plateau. S
 
 ---
 
+## Wall model trained on WASP-39's out-of-transit ramps (7 November, added later)
+
+Code: `validation/prism_multi/pixel_wall.py ... w39A|w39B|w39all`, `pixel_eval.py`; numbers `validation/runs/prism_multi/pixel/eval_wall_w39*.log`. Same model as `wall_dp` (wall plus difference power); WASP-39 out-of-transit counts added to the loss for half the columns (A: 90-107, B: 108-125) or all. Transit and SOSS never used.
+
+| Depth scatter per column, no factor (ppm) | Columns 90-107 | Columns 108-125 | WASP-39 loss per value | Dimming, columns 105-121, groups 3-5 (measured .855 .852 .703) |
+|---|---|---|---|---|
+| Lamp sum | 193 | 120 | | |
+| Not trained on WASP-39 | 207 | 386 | 40.0 | .876 .879 .746 |
+| Trained on 90-107 (A) | 204 (trained) | 381 (unseen) | 30.1 | .882 .862 .746 |
+| Trained on 108-125 (B) | 215 (unseen) | 361 (trained) | 32.3 | .867 .854 .712 |
+| Trained on all | 212 | 370 | 27.6 | .877 .851 .734 |
+
+- Training on WASP-39's ramps improves its fit (loss per value 40 to 28-32) and the dimming steps; B matches the measured steps within about 0.01.
+- **Depths don't change, even in the columns it was trained on.** Columns 108-125 stay at 360-386 ppm against 120 for the lamp sum; columns 90-107 stay near the lamp sum.
+- So fitting ramps better, even the target's own, doesn't fix the response per column. The model's factor pattern still matches the measured one only partly (0.23-0.26% against 0.80%, r +0.57-0.59).
+- This is the earlier lesson again: absolute counts don't pin down response. **Next:** make transit response part of the loss. The dimming per pixel and group from other stars' transits must equal the model's Jacobian, with one depth per column.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

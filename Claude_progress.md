@@ -1806,4 +1806,5 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 - [x] Wall model (pixel_wall.py): lowest loss (221k), cascade reproduced, dimming steps close (.872 .871 .738 vs .855 .853 .703). Depths 329-388 ppm vs lamp sum 166: columns too alike (model factor pattern 0.08% vs 0.80%).
 - [x] Residuals of the wall fit: row 15 fitted (0.09%, no repeat); the onsets already carry the per-pixel pattern (r +0.64 with the measured factor). Repeating residuals are in neighbours and column sums. Per-pixel curve not justified within this model.
 - [x] Held-out WASP-39 converged (loss/value 40 vs training 2-18): real mismatch. Sharing amplitude on difference: beta -0.12, loss 221k -> 207k, factor pattern r +0.49, depths 357 (no gain). Loss tracks fill speed (rank 0.87); WASP-39 is the only visit where row 14 also fills: outside training range.
+- [x] Trained on WASP-39 out-of-transit ramps (half columns, swapped, and all): its fit improves (40 -> 28-32), steps match within ~0.01, but depths unchanged even in trained columns (108-125: 360-386 vs lamp 120). Ramp fits don't fix response; next: transit response in the loss.
 

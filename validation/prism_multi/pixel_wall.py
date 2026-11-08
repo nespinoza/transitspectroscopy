@@ -31,7 +31,9 @@ MAXIT = int(sys.argv[2])
 FROM = sys.argv[3] if len(sys.argv) > 3 else 'wfl'
 LOST = True
 NCAS, EW = 4, 100.
-DPOW = 'dpow' in sys.argv[4:]   # sharing amplitude grows as (difference / 20 kDN)^beta
+DPOW = 'dpow' in sys.argv[4:]
+W39 = [a for a in sys.argv[4:] if a in ('w39A', 'w39B', 'w39all')]
+W39 = W39[0] if W39 else None   # sharing amplitude grows as (difference / 20 kDN)^beta
 PLAT = False     # onsets start from each pixel's measured plateau where it has one
 BIG = False       # large starting amplitudes
 GWS = (6000., 2500., 1000., 300.)  # the gate narrows in stages
@@ -70,6 +72,14 @@ for k in TRAIN:
     V[k] = np.median(r[:200], axis=0)
     del r
 NR, NC = len(rows), len(cols)
+INS_EXTRA = {}
+if W39:
+    import json  # noqa: E402
+    rW, tW, rowsW, colsW = load('wasp39')
+    T0W = json.load(open('runs/wasp39/juliet/white_prism.json'))['t0'] - 2400000.5
+    V['wasp39oot'] = np.median(rW[np.abs(tW - T0W) > 0.09], axis=0)
+    del rW
+    TRAIN = TRAIN + ['wasp39oot']
 for rr, cc in C.HOT:
     if rr in rows and cc in cols:
         i, j = list(rows).index(rr), list(cols).index(cc)
@@ -78,6 +88,12 @@ for rr, cc in C.HOT:
 log(f'patch rows {rows[0]}-{rows[-1]}, columns {cols[0]}-{cols[-1]} (fit {C0}-{C1 - 1}); {len(TRAIN)} training visits; groups: {[V[k].shape[0] for k in TRAIN]}')
 inside = np.zeros((NR, NC), bool)
 inside[:, PAD:-PAD] = True
+if W39:
+    half = np.zeros((NR, NC), bool)
+    lo_, hi_ = {'w39A': (90, 108), 'w39B': (108, 126), 'w39all': (90, 126)}[W39]
+    half[:, (cols >= lo_) & (cols < hi_)] = True
+    INS_EXTRA['wasp39oot'] = jnp.asarray(half & inside)
+    log(f'WASP-39 out of transit in training, columns {lo_}-{hi_ - 1} only in the loss')
 # the lamp below 20 kDN fixes three low-order terms (rate and intercept free per pixel)
 d_ = np.load('runs/prism_multi/brainstorm/lamp_meds.npz')
 mL = np.mean([d_[k] for k in ('2024', '2025', '2026')], axis=0).astype(float)
@@ -223,7 +239,7 @@ def loss(x, gw):
         lam = jnp.exp(x[slice(*idx[k])].reshape(NR, NC))
         S = model(lam, q, tau, h, Dv[k].shape[0], gw, wq)
         r = (linearise(Dv[k], c) - S)/SIG
-        tot = tot + jnp.sum(robust(r)*ins[None])
+        tot = tot + jnp.sum(robust(r)*INS_EXTRA.get(k, ins)[None])
     # a weak prior: onsets scatter about their common level (scale 2 x 5 kDN), L1-like
     prior = jnp.sum(robust(x[slice(*idx['q'])]/2.)) + jnp.sum(robust(x[slice(*idx['w'])]/1.)) + 0.5*jnp.sum((x[slice(*idx['c'])]/1.)**2)
     return tot + prior
@@ -243,6 +259,7 @@ if FROM.startswith('wall_'):
     x[slice(*idx['q'])] = xw[4 + nh:4 + nh + NR*NC]
     x[slice(*idx['w'])] = xw[4 + nh + NR*NC:4 + nh + 2*NR*NC]
     o_ = 4 + nh + 2*NR*NC
+    TRAIN_FROM = [k for k in TRAIN if k != 'wasp39oot']
 else:
     xw = np.load(OUT/f'delta_{FROM}.npz')['x']
     x[slice(*idx['c'])] = xw[0:3]
@@ -250,7 +267,7 @@ else:
     x[slice(*idx['tau'])] = xw[10:11]
     x[slice(*idx['q'])] = xw[11:11 + NR*NC]
     o_ = 11 + NR*NC
-for k in TRAIN:
+for k in [k_ for k_ in TRAIN if k_ != 'wasp39oot']:
     x[slice(*idx[k])] = xw[o_:o_ + NR*NC]
     o_ += NR*NC
 WQ_CUR = jnp.zeros((NR, NC))
