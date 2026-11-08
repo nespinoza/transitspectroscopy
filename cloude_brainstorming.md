@@ -566,6 +566,27 @@ Code: `validation/prism_multi/pixel_wall.py`, plots `pixel_plots.py wall_w1`; lo
 
 ---
 
+## Does the wall model need a per-pixel curve? (7 November, added later)
+
+Code: `validation/prism_multi/pixel_residuals.py`; numbers `validation/runs/prism_multi/pixel/residuals.txt`; figure `validation/prism_multi/doc/pixel/residuals_wall_w1.png`. Residuals of `wall_w1`, data minus model, at the last group with row 15 at 20-50 kDN before filling.
+
+**No, not as proposed.**
+
+| Residual pattern between columns | sd (% of counts) | Median r between visits |
+|---|---|---|
+| Row 15 | 0.09 | +0.10 |
+| Row 14 | 0.71 | +0.36 |
+| Row 16 | 3.27 | +0.69 (3 visits) |
+| Column sum, rows 10-20 | 0.23 | +0.44 |
+
+- Row 15 is already fitted and its residual doesn't repeat. Held-out WASP-39 against the training mean: r +0.01.
+- The model already has the per-pixel information. The row-15 onset pattern follows the measured slope factor, r +0.64. It reaches it through the onsets, by moving charge to the neighbours.
+- What remains is in the neighbours and the column sums: they repeat between visits (r +0.36 to +0.69; column sum +0.44), and neighbour and column-sum residuals go together (r +0.50). So the open question is how that per-pixel charge is shared or lost, not an extra curve.
+- Held-out WASP-39 column sums show structure of about 2-4% over columns 109-123 that the training visits don't (r +0.36 with them). Its light fit stopped at 4000 iterations (loss per value 41), so part of it may be the fit.
+- My earlier proposal of a per-pixel curve came from data alone (core curvature repeats, r 0.98). Within this model that curvature is already carried by the onsets.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
