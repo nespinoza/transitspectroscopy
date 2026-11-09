@@ -653,6 +653,24 @@ Code: `validation/prism_multi/pixel_resid_map.py`, `pixel_resid_state.py`; numbe
 
 ---
 
+## Self-consistent gradual sharing (9 November, added later)
+
+Code: `validation/prism_multi/pixel_wall.py ... selfc8`; logs `validation/runs/prism_multi/pixel/wall_sc8*.log`, `eval_wall_sc8b.log`, `w39plots_sc8b.log`, `residmap_sc8b.log`. Gradual sharing now driven by the charge each pixel holds, repeated 8 times (each halfway) with the wall in between; it settles (last change 13 DN). Same training as `wall_w39all`, 7500 iterations in total from that fit, not converged (beta still drifting: -0.13, -0.37, -0.60).
+
+| | One pass (`wall_w39all`) | Self-consistent (`wall_sc8b`) |
+|---|---|---|
+| Training loss | 287k | 303k |
+| WASP-39 loss per value | 27.6 | 30.1 |
+| Core residual, rows 13-17 | 37 DN | 76 DN |
+| Dimming, columns 105-121, groups 3-5 (measured .853 .856 .703) | .851 .854 .734 | .882 .869 .786 |
+| Depth scatter, no factor (lamp sum 166) | 341 | 326 |
+| Static residual vs measured factor (row 14, row 16, rows 13-17) | -0.43, -0.60, -0.41 | -0.57, -0.65, -0.52 |
+
+- So far self-consistency doesn't improve anything and is somewhat worse. It may still be converging: beta keeps drifting.
+- The link between the static residual and the measured factor stays, which is consistent with the missing piece being how much each core pixel gives away, not whether sharing responds to received charge.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
