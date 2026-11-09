@@ -671,6 +671,31 @@ Code: `validation/prism_multi/pixel_wall.py ... selfc8`; logs `validation/runs/p
 
 ---
 
+## Per-pixel sharing amount, up/down reach, and self-consistency from a correct start (9 November, added later)
+
+Code: `validation/prism_multi/pixel_wall.py ... sp | sp lud | selfc8`; logs `validation/runs/prism_multi/pixel/{wall,eval_wall,w39plots,residmap}_{spA,spB,scC}.log`. All start from `wall_w39all` (loss 286,673, now reproduced exactly). Training includes WASP-39 out of transit in all columns, so its "held-out" fit isn't held out for ramps; the transit and SOSS are not used.
+
+**Bug fixed first:** warm starts dropped WASP-39's out-of-transit light map and restarted it from a crude guess. The earlier self-consistent runs (`sc8`, `sc8b`) were affected, so their comparison was unfair; `scC` is the corrected rerun.
+
+| | One pass (`wall_w39all`) | A: per-pixel amount (`spA`) | B: amount + reach (`spB`) | C: self-consistent (`scC`) |
+|---|---|---|---|---|
+| Training loss | 287k | **230k** | 232k | 325k |
+| WASP-39 loss per value | 27.6 | **16.6** | 17.1 | 33.7 |
+| Core residual, rows 13-17 (out of transit) | 37 DN | **24 DN** | 27 DN | 106 DN |
+| In minus out, rows 13-17 | 3.1x noise | **2.7x** | 3.0x | 5.9x |
+| Static residual vs measured factor (rows 14, 16, 13-17) | -0.43, -0.60, -0.41 | -0.44, -0.45, -0.45 | -0.35, -0.39, -0.29 | -0.61, -0.69, -0.55 |
+| Rough depth scatter, no factor (lamp sum 166) | 341 | **146** | 145 | 328 |
+| Columns 90-107 / 108-125 (lamp 193 / 120) | | 178 / 100 | 169 / 103 | |
+| Dimming, columns 105-121, groups 3-5 (measured about .856 .850 .702) | .851 .854 .734 | .859 .819 .669 | .857 .823 .667 | .886 .875 .791 |
+
+- **A per-pixel sharing amount helps.** First time the rough depth estimate beats the lamp sum, in both halves of the patch. This isn't a held-out test for WASP-39's ramps.
+- **The amounts didn't stay near 1:** row 15 median 3.7 (5-95% 1.0-6.0), rows 14 and 16 0.93 and 0.63. The global amplitudes fell (up/down 0.13 to 0.08). So the fit traded the global amplitude against the core row. Mostly the core gives away more than its neighbours, with real per-pixel spread on top. The prior (30%) didn't prevent that.
+- **Separate reach adds nothing:** up and down lengths shrank to about 0.1 pixels; sideways 0.83. Row 13's offset is still there (+0.25 to +0.28%).
+- **Self-consistency, fairly started, is still worse** (WASP-39 33.7, depths 328). Not pursued further for now.
+- Residuals still exceed the noise (20x in rows 13-17) and the map still repeats (r 0.85), so something remains.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
