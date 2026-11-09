@@ -638,6 +638,21 @@ Code: `validation/prism_multi/pixel_wall.py ... w39A|w39B|w39all`, `pixel_eval.p
 
 ---
 
+## Static residual map of the wall model (9 November, added later)
+
+Code: `validation/prism_multi/pixel_resid_map.py`, `pixel_resid_state.py`; numbers `validation/runs/prism_multi/pixel/resid_map_wall_w39all.txt`, `resid_state_wall_w39all.txt`; figures `validation/prism_multi/doc/pixel/resid_map_wall_w39all.png`, `resid_state_wall_w39all.png`. Fit `wall_w39all`; residual = data minus model, % of counts, groups before a pixel fills, median over 13 visits.
+
+- **The map is real:** two disjoint halves of the visits agree, r 0.88 (rows 12-18), 0.78-0.94 by row. It is 10-30x the noise and the same in and out of transit.
+- **Pooled over pixels it averages to about zero** at every group and charge, so it isn't a missing global curve term. Faint-pixel first-group offset is a few DN at most, with no row-parity pattern (my earlier first-group guess was wrong).
+- **Rows differ systematically:** row 13 +0.42%, 14 -0.28%, 15 +0.05%, 16 +0.23%, 17 +0.18%, 18 -0.21%. Below the trace the model gives row 14 too much and row 13 too little, so charge reaches two rows down more than a single short length allows. Above, rows 16 and 17 both get too little.
+- **Pixels beside a full one are overpredicted** by 35 DN median: the wall hands too much to immediate neighbours.
+- **The column pattern is tied to the depth pattern:** measured slope factor against row 16 r -0.60, row 14 -0.43, column sum of rows 13-17 -0.41. Lamp gain shows no relation (r 0.01), so it isn't sensitivity or flat field.
+- Rows 14 and 16 rise and fall together across columns (r +0.32), so it's how much each core pixel gives away in total, not only the split between up and down.
+
+**Reading:** two missing pieces. (1) How much charge each core pixel gives away varies from pixel to pixel, and that variation is the depth pattern. (2) The reach differs up and down and extends two rows, which one global length can't do.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
