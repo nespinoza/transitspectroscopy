@@ -120,36 +120,47 @@ def kernel(h):
     return (jnp.where(OR > 0, Au, Ad)*cos2 + jnp.where(OC > 0, Ar, Al)*sin2)*jnp.exp(-(jnp.sqrt(r2) - 1)/l_)
 
 
+NIT_ = int(z['nit']) if 'nit' in z.files else 0
+DAMP_ = float(z['damp']) if 'damp' in z.files else 0.5
+DPOW_ = len(z['h']) > 8 and float(z['h'][8]) != 0.
+
+
 def model_t(lam, t):
     Q = lam[None]*t[:, None, None]
     K = kernel(hj)
-    gate = jax.nn.sigmoid((Q - qj)/jnp.exp(hj[6]))
+    gw = jnp.exp(hj[6])
     keep = jax.nn.sigmoid(hj[5])
-    keep_g = 1. if WALL else keep
 
-    def step(S, o):
-        k_, dr, dc, ok_ = o
-        dQ = DW*jax.nn.softplus((Q - jnp.roll(Q, (-dr, -dc), axis=(1, 2)))/DW)
-        F = k_*gate*dQ*ok_*(jnp.exp(hj[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if len(z['h']) > 8 and float(z['h'][8]) != 0. else 1.)
-        return S - F + keep_g*jnp.roll(F, (dr, dc), axis=(1, 2)), None
+    def share(X, gate_, keep_g):
+        def step(S, o):
+            k_, dr, dc, ok_ = o
+            dQ = DW*jax.nn.softplus((X - jnp.roll(X, (-dr, -dc), axis=(1, 2)))/DW)
+            F = k_*gate_*dQ*ok_*(jnp.exp(hj[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW_ else 1.)
+            return S - F + keep_g*jnp.roll(F, (dr, dc), axis=(1, 2)), None
+        return jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
 
-    S = jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
     if not WALL:
-        return S, Q
+        return share(Q, jax.nn.sigmoid((Q - qj)/gw), keep), Q
     Wl = float(z['WBASE']) + 2e3*hj[7] + 1e3*jnp.asarray(z['wq'])
     Kn = K/K.sum()
 
-    def wall_pass(S, _):
-        E = 100.*jax.nn.softplus((S - Wl)/100.)
+    def wall(S):
+        def wall_pass(S, _):
+            E = 100.*jax.nn.softplus((S - Wl)/100.)
 
-        def move(acc, o):
-            k_, dr, dc, ok_ = o
-            return acc + jnp.roll(k_*E*ok_, (dr, dc), axis=(1, 2)), None
+            def move(acc, o):
+                k_, dr, dc, ok_ = o
+                return acc + jnp.roll(k_*E*ok_, (dr, dc), axis=(1, 2)), None
 
-        arrive = jax.lax.scan(move, jnp.zeros_like(S), (Kn, ODR, ODC, OK_))[0]
-        return S - E + keep*arrive, None
+            arrive = jax.lax.scan(move, jnp.zeros_like(S), (Kn, ODR, ODC, OK_))[0]
+            return S - E + keep*arrive, None
+        return jax.lax.scan(wall_pass, S, None, length=4)[0]
 
-    return jax.lax.scan(wall_pass, S, None, length=4)[0], Q
+    S = wall(share(Q, jax.nn.sigmoid((Q - qj)/gw), 1.))
+    for _ in range(NIT_):
+        new = wall(share(S, jax.nn.sigmoid((S - qj)/gw), 1.))
+        S = (1 - DAMP_)*S + DAMP_*new
+    return S, Q
 
 
 MEANS = ('wasp39', 'trappist1a', 'trappist1b', 'trappist1c', 'trappist1d')

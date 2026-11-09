@@ -32,6 +32,8 @@ FROM = sys.argv[3] if len(sys.argv) > 3 else 'wfl'
 LOST = True
 NCAS, EW = 4, 100.
 DPOW = 'dpow' in sys.argv[4:]
+NIT = int([a[5:] for a in sys.argv[4:] if a.startswith('selfc')][0]) if any(a.startswith('selfc') for a in sys.argv[4:]) else 0   # repeats of the arrangement
+DAMP = 0.5
 W39 = [a for a in sys.argv[4:] if a in ('w39A', 'w39B', 'w39all')]
 W39 = W39[0] if W39 else None   # sharing amplitude grows as (difference / 20 kDN)^beta
 PLAT = False     # onsets start from each pixel's measured plateau where it has one
@@ -174,30 +176,42 @@ def model(lam, q, tau, h, ng, gw=None, wq=None):
     Q = lam[None]*t[:, None, None]
     K = kernel(h)
     gate = jax.nn.sigmoid((Q - q)/gw)
-    keep = 1.                                         # gradual sharing conserves charge; loss happens at the wall
-
-    def step(S, o):
-        k_, dr, dc, ok_ = o
-        dQ = DW*jax.nn.softplus((Q - jnp.roll(Q, (-dr, -dc), axis=(1, 2)))/DW)
-        F = k_*gate*dQ*ok_*(jnp.exp(h[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW else 1.)
-        return S - F + keep*jnp.roll(F, (dr, dc), axis=(1, 2)), None
-
-    S = jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
     Wl = WBASE + 2e3*h[7] + 1e3*wq                                  # wall per pixel (linearised charge)
     Kn = K/K.sum()
     keepw = jax.nn.sigmoid(h[5])
 
-    def wall_pass(S, _):
-        E = EW*jax.nn.softplus((S - Wl)/EW)
-
-        def move(acc, o):
+    def share(X, gate_):
+        """Gradual sharing driven by the charges X: what each pixel ends with, starting from the collected light Q."""
+        def step(S, o):
             k_, dr, dc, ok_ = o
-            return acc + jnp.roll(k_*E*ok_, (dr, dc), axis=(1, 2)), None
+            dQ = DW*jax.nn.softplus((X - jnp.roll(X, (-dr, -dc), axis=(1, 2)))/DW)
+            F = k_*gate_*dQ*ok_*(jnp.exp(h[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW else 1.)
+            return S - F + jnp.roll(F, (dr, dc), axis=(1, 2)), None
+        return jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
 
-        arrive = jax.lax.scan(move, jnp.zeros_like(S), (Kn, ODR, ODC, OK_))[0]
-        return S - E + keepw*arrive, None
+    def wall(S):
+        def wall_pass(S, _):
+            E = EW*jax.nn.softplus((S - Wl)/EW)
 
-    return jax.lax.scan(wall_pass, S, None, length=NCAS)[0]
+            def move(acc, o):
+                k_, dr, dc, ok_ = o
+                return acc + jnp.roll(k_*E*ok_, (dr, dc), axis=(1, 2)), None
+
+            arrive = jax.lax.scan(move, jnp.zeros_like(S), (Kn, ODR, ODC, OK_))[0]
+            return S - E + keepw*arrive, None
+        return jax.lax.scan(wall_pass, S, None, length=NCAS)[0]
+
+    S = wall(share(Q, gate))                          # first arrangement, from the collected light
+    if NIT:
+        @jax.checkpoint
+        def again(S, _):
+            # sharing now sees the charges each pixel holds, including what it received; then the wall again
+            new = wall(share(S, jax.nn.sigmoid((S - q)/gw)))
+            return (1 - DAMP)*S + DAMP*new, jnp.max(jnp.abs(new - S))
+        S, moves = jax.lax.scan(again, S, None, length=NIT)
+        global LAST_MOVES
+        LAST_MOVES = moves
+    return S
 
 
 # parameters: per visit lambda (scaled), q (scaled), globals
@@ -285,6 +299,10 @@ Au, Ad, Al, Ar_, ell = np.exp(np.asarray(h[:5]))
 log(f'gate width {float(np.exp(h[6])) if WFREE else GWS[-1]:.0f} DN')
 wl_ = np.asarray(WBASE + 2e3*h[7] + 1e3*WQ_CUR)
 log(f'difference power beta {float(h[8]):+.3f}' if DPOW else 'difference power off')
+if NIT:
+    lamc = jnp.exp(jnp.asarray(x[slice(*idx['wasp39oot' if 'wasp39oot' in TRAIN else TRAIN[0]])].reshape(NR, NC)))
+    _ = model(lamc, q, tau, h, 5)
+    log(f'repeats of the arrangement: {NIT}; largest change at each repeat (DN, a bright visit): ' + ' '.join(f'{float(v):.0f}' for v in LAST_MOVES))
 log(f'wall: common {float(WBASE + 2e3*h[7])/1e3:.2f} kDN linearised = {float(np.interp(WBASE + 2e3*h[7], Lnp(np.linspace(0, 7e4, 7001)), np.linspace(0, 7e4, 7001)))/1e3:.2f} kDN recorded; row 15 sd {wl_[list(rows).index(15), PAD:-PAD].std():.0f} DN; rows 14, 16 sd {wl_[(rows == 14) | (rows == 16)][:, PAD:-PAD].std():.0f} DN; arrives {float(jax.nn.sigmoid(h[5])):.3f}')
 keep_ = float(jax.nn.sigmoid(h[5])) if LOST else 1.
 K = np.asarray(kernel(h))
@@ -413,5 +431,5 @@ km_ = np.interp(cols, kmeas['wasp39_cols'], kmeas['wasp39_k'])
 hp_ = lambda y: y - np.median(y)
 from scipy.ndimage import median_filter  # noqa: E402
 log(f'model factor from the Jacobian, columns {C0}-{C1 - 1}: median {np.median(kmod[sel]):.4f}, pattern {100*np.std((kmod - median_filter(kmod, 9, mode="nearest"))[sel]):.2f}%; measured factor pattern {100*np.std((km_ - median_filter(km_, 9, mode="nearest"))[sel]):.2f}%; r {np.corrcoef((kmod - median_filter(kmod, 9, mode="nearest"))[sel], (km_ - median_filter(km_, 9, mode="nearest"))[sel])[0, 1]:+.2f}')
-np.savez(OUT/f'wall_{TAG}.npz', wq=np.asarray(WQ_CUR), WBASE=WBASE, J=J, S=Sw, est_limit=est['before the limit'], est_all=est['all groups'], est_base=base, x=x, rows=rows, cols=cols, q=qq, c=np.asarray(c), h=np.asarray(h), tau=float(tau), kernel=K)
+np.savez(OUT/f'wall_{TAG}.npz', nit=NIT, damp=DAMP, wq=np.asarray(WQ_CUR), WBASE=WBASE, J=J, S=Sw, est_limit=est['before the limit'], est_all=est['all groups'], est_base=base, x=x, rows=rows, cols=cols, q=qq, c=np.asarray(c), h=np.asarray(h), tau=float(tau), kernel=K)
 (OUT/f'wall_{TAG}.txt').write_text('\n'.join(lines) + '\n')
