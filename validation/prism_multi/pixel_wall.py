@@ -34,6 +34,8 @@ NCAS, EW = 4, 100.
 DPOW = 'dpow' in sys.argv[4:]
 NIT = int([a[5:] for a in sys.argv[4:] if a.startswith('selfc')][0]) if any(a.startswith('selfc') for a in sys.argv[4:]) else 0   # repeats of the arrangement
 DAMP = 0.5
+SP = 'sp' in sys.argv[4:]      # per-pixel amount of sharing for the core rows
+LUD = 'lud' in sys.argv[4:]    # separate reach up, down and sideways
 W39 = [a for a in sys.argv[4:] if a in ('w39A', 'w39B', 'w39all')]
 W39 = W39[0] if W39 else None   # sharing amplitude grows as (difference / 20 kDN)^beta
 PLAT = False     # onsets start from each pixel's measured plateau where it has one
@@ -131,6 +133,7 @@ def Lnp(x):
 
 log(f'lamp below {XLAMP/1e3:.0f} kDN: {NL} pixels; three terms {np.round(ELOW, 4)}; minus the earlier lamp curve at 5, 10, 20, 30, 40, 50 kDN (%, above 20 kDN an extrapolation): ' + ' '.join(f'{v:+.2f}' for v in 100*(Lnp(xq_) - Lold(xq_))/xq_))
 ELOWJ = jnp.asarray(ELOW)
+CORE = jnp.asarray(((np.abs(rows - 15) <= 1)[:, None] & np.ones(len(cols), bool)[None]).astype(float)) if SP else jnp.zeros((len(rows), len(cols)))
 WBASE = float(Lnp(56.0e3))
 
 
@@ -162,14 +165,18 @@ def kernel(h):
     cos2, sin2 = OR**2/r2, OC**2/r2
     Av = jnp.where(OR > 0, Au, Ad)
     Ah = jnp.where(OC > 0, Ar, Al)
+    if LUD:
+        l_ = jnp.where(OR > 0, l_, jnp.exp(h[9]))*cos2 + jnp.exp(h[10])*sin2
     return (Av*cos2 + Ah*sin2)*jnp.exp(-(jnp.sqrt(r2) - 1)/l_)
 
 
 ODR, ODC = jnp.array([o[0] for o in OFF]), jnp.array([o[1] for o in OFF])
 
 
-def model(lam, q, tau, h, ng, gw=None, wq=None):
+def model(lam, q, tau, h, ng, gw=None, wq=None, sp=None):
     wq = WQ_CUR if wq is None else wq
+    sp = SP_CUR if sp is None else sp
+    scale = jnp.exp(sp*CORE)
     gw = (jnp.exp(h[6]) if WFREE else GWS[-1]) if gw is None else gw
     gw = jnp.exp(h[6]) if WFREE else gw
     t = jnp.arange(1., ng + 1.).at[0].add(tau)
@@ -185,7 +192,7 @@ def model(lam, q, tau, h, ng, gw=None, wq=None):
         def step(S, o):
             k_, dr, dc, ok_ = o
             dQ = DW*jax.nn.softplus((X - jnp.roll(X, (-dr, -dc), axis=(1, 2)))/DW)
-            F = k_*gate_*dQ*ok_*(jnp.exp(h[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW else 1.)
+            F = scale*k_*gate_*dQ*ok_*(jnp.exp(h[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW else 1.)
             return S - F + jnp.roll(F, (dr, dc), axis=(1, 2)), None
         return jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
 
@@ -216,7 +223,7 @@ def model(lam, q, tau, h, ng, gw=None, wq=None):
 
 # parameters: per visit lambda (scaled), q (scaled), globals
 lam0 = {k: np.maximum(V[k][0], 5.) for k in TRAIN}
-sizes = [('c', 3), ('h', 9), ('tau', 1), ('q', NR*NC), ('w', NR*NC)] + [(k, NR*NC) for k in TRAIN]
+sizes = [('c', 3), ('h', 11), ('tau', 1), ('q', NR*NC), ('w', NR*NC), ('sp', NR*NC)] + [(k, NR*NC) for k in TRAIN]
 idx = {}
 n_ = 0
 for name, s_ in sizes:
@@ -224,7 +231,7 @@ for name, s_ in sizes:
     n_ += s_
 x0 = np.zeros(n_)
 x0[slice(*idx['c'])] = 0.
-x0[slice(*idx['h'])] = np.r_[np.log([0.3, 0.3, 0.03, 0.03, 0.7] if BIG else [0.03, 0.03, 0.01, 0.01, 0.7]), 1.5, np.log(6000.), 0., 0.]
+x0[slice(*idx['h'])] = np.r_[np.log([0.3, 0.3, 0.03, 0.03, 0.7] if BIG else [0.03, 0.03, 0.01, 0.01, 0.7]), 1.5, np.log(6000.), 0., 0., np.log(0.7), np.log(0.7)]
 if PLAT:
     pmax = np.max([V[k].max(0) for k in TRAIN], axis=0)
     has = pmax > 53e3
@@ -239,7 +246,7 @@ ins = jnp.asarray(inside)
 def unpack(x):
     q = Q0 + 5e3*x[slice(*idx['q'])].reshape(NR, NC)
     cc_ = x[slice(*idx['c'])]
-    return cc_, x[slice(*idx['h'])], x[slice(*idx['tau'])][0]*0.01, q, x[slice(*idx['w'])].reshape(NR, NC)
+    return cc_, x[slice(*idx['h'])], x[slice(*idx['tau'])][0]*0.01, q, x[slice(*idx['w'])].reshape(NR, NC), x[slice(*idx['sp'])].reshape(NR, NC)
 
 
 def robust(r):
@@ -247,32 +254,37 @@ def robust(r):
 
 
 def loss(x, gw):
-    c, h, tau, q, wq = unpack(x)
+    c, h, tau, q, wq, sp = unpack(x)
     tot = 0.
     for k in TRAIN:
         lam = jnp.exp(x[slice(*idx[k])].reshape(NR, NC))
-        S = model(lam, q, tau, h, Dv[k].shape[0], gw, wq)
+        S = model(lam, q, tau, h, Dv[k].shape[0], gw, wq, sp)
         r = (linearise(Dv[k], c) - S)/SIG
         tot = tot + jnp.sum(robust(r)*INS_EXTRA.get(k, ins)[None])
     # a weak prior: onsets scatter about their common level (scale 2 x 5 kDN), L1-like
-    prior = jnp.sum(robust(x[slice(*idx['q'])]/2.)) + jnp.sum(robust(x[slice(*idx['w'])]/1.)) + 0.5*jnp.sum((x[slice(*idx['c'])]/1.)**2)
+    prior = jnp.sum(robust(x[slice(*idx['q'])]/2.)) + jnp.sum(robust(x[slice(*idx['w'])]/1.)) + jnp.sum(robust(x[slice(*idx['sp'])]*CORE.ravel()/0.3)) + jnp.sum((x[slice(*idx['sp'])]*(1 - CORE.ravel()))**2) + 0.5*jnp.sum((x[slice(*idx['c'])]/1.)**2)
     return tot + prior
 
 
 vg = jax.jit(jax.value_and_grad(loss))
 t0 = time.time()
-f0, g0 = vg(jnp.asarray(x0), GWS[0])
-log(f'{n_} parameters; first evaluation {time.time() - t0:.1f} s; start loss {float(f0):.1f}')
 x = x0.copy()
 if FROM.startswith('wall_'):
     xw = np.load(OUT/f'{FROM}.npz')['x']
-    nh = len(np.load(OUT/f'{FROM}.npz')['h'])
+    zf = np.load(OUT/f'{FROM}.npz')
+    nh = len(zf['h'])
+    hh = np.r_[xw[3:3 + nh], np.zeros(11 - nh)]
+    if nh < 11:
+        hh[9] = hh[10] = hh[4]                   # up, down and sideways start at the one length
     x[slice(*idx['c'])] = xw[0:3]
-    x[slice(*idx['h'])] = np.r_[xw[3:3 + nh], np.zeros(9 - nh)]
+    x[slice(*idx['h'])] = hh
     x[slice(*idx['tau'])] = xw[3 + nh:4 + nh]
     x[slice(*idx['q'])] = xw[4 + nh:4 + nh + NR*NC]
     x[slice(*idx['w'])] = xw[4 + nh + NR*NC:4 + nh + 2*NR*NC]
     o_ = 4 + nh + 2*NR*NC
+    if 'sp' in zf.files:
+        x[slice(*idx['sp'])] = xw[o_:o_ + NR*NC]
+        o_ += NR*NC
     TRAIN_FROM = [k for k in TRAIN if k != 'wasp39oot']
 else:
     xw = np.load(OUT/f'delta_{FROM}.npz')['x']
@@ -281,11 +293,16 @@ else:
     x[slice(*idx['tau'])] = xw[10:11]
     x[slice(*idx['q'])] = xw[11:11 + NR*NC]
     o_ = 11 + NR*NC
-for k in [k_ for k_ in TRAIN if k_ != 'wasp39oot']:
+n_saved = (len(xw) - o_)//(NR*NC)                  # visits stored in the fit we start from, in training order
+for k in TRAIN[:n_saved]:
     x[slice(*idx[k])] = xw[o_:o_ + NR*NC]
     o_ += NR*NC
+log(f'warm start: {n_saved} visits carried over' + (f'; new: {TRAIN[n_saved:]}' if len(TRAIN) > n_saved else ''))
 WQ_CUR = jnp.zeros((NR, NC))
+SP_CUR = jnp.zeros((NR, NC))
 log(f'warm start from {FROM}; wall starts at {WBASE/1e3:.1f} kDN (linearised), common to all pixels')
+f0, g0 = vg(jnp.asarray(x), GWS[0])
+log(f'{n_} parameters; first evaluation {time.time() - t0:.1f} s; loss at the start {float(f0):.1f}')
 for gw_ in GWS:
     res = minimize(lambda v: tuple(np.asarray(a_, float) for a_ in vg(jnp.asarray(v), gw_)), x, jac=True, method='L-BFGS-B',
                    options=dict(maxiter=MAXIT//len(GWS), maxcor=30, maxfun=int(1.2*MAXIT/len(GWS))))
@@ -294,11 +311,18 @@ for gw_ in GWS:
     log(f'  gate {gw_:.0f} DN: loss {res.fun:.0f}, {res.nit} iterations, {time.time() - t0:.0f} s; row 15 onset median {np.median(qs_)/1e3:.1f}, sd {qs_.std()/1e3:.2f} kDN; amplitudes {np.round(np.exp(x[slice(*idx["h"])][:5]), 3)}')
 if not EVAL:
     log(f'loss {res.fun:.1f}, {res.message}')
-c, h, tau, q, WQ_CUR = unpack(jnp.asarray(x))
+c, h, tau, q, WQ_CUR, SP_CUR = unpack(jnp.asarray(x))
 Au, Ad, Al, Ar_, ell = np.exp(np.asarray(h[:5]))
 log(f'gate width {float(np.exp(h[6])) if WFREE else GWS[-1]:.0f} DN')
 wl_ = np.asarray(WBASE + 2e3*h[7] + 1e3*WQ_CUR)
 log(f'difference power beta {float(h[8]):+.3f}' if DPOW else 'difference power off')
+if LUD:
+    log(f'reach: up {float(jnp.exp(h[4])):.3f}, down {float(jnp.exp(h[9])):.3f}, sideways {float(jnp.exp(h[10])):.3f} pixels; second row over first: up {float(jnp.exp(-1/jnp.exp(h[4]))):.3f}, down {float(jnp.exp(-1/jnp.exp(h[9]))):.3f}')
+if SP:
+    sp_ = np.exp(np.asarray(SP_CUR))
+    for r_ in (14, 15, 16):
+        v_ = sp_[list(rows).index(r_), PAD:-PAD]
+        log(f'sharing amount row {r_}: median {np.median(v_):.3f}, sd {v_.std():.3f}, 5-95% {np.percentile(v_, 5):.2f} {np.percentile(v_, 95):.2f}')
 if NIT:
     lamc = jnp.exp(jnp.asarray(x[slice(*idx['wasp39oot' if 'wasp39oot' in TRAIN else TRAIN[0]])].reshape(NR, NC)))
     _ = model(lamc, q, tau, h, 5)
@@ -431,5 +455,5 @@ km_ = np.interp(cols, kmeas['wasp39_cols'], kmeas['wasp39_k'])
 hp_ = lambda y: y - np.median(y)
 from scipy.ndimage import median_filter  # noqa: E402
 log(f'model factor from the Jacobian, columns {C0}-{C1 - 1}: median {np.median(kmod[sel]):.4f}, pattern {100*np.std((kmod - median_filter(kmod, 9, mode="nearest"))[sel]):.2f}%; measured factor pattern {100*np.std((km_ - median_filter(km_, 9, mode="nearest"))[sel]):.2f}%; r {np.corrcoef((kmod - median_filter(kmod, 9, mode="nearest"))[sel], (km_ - median_filter(km_, 9, mode="nearest"))[sel])[0, 1]:+.2f}')
-np.savez(OUT/f'wall_{TAG}.npz', nit=NIT, damp=DAMP, wq=np.asarray(WQ_CUR), WBASE=WBASE, J=J, S=Sw, est_limit=est['before the limit'], est_all=est['all groups'], est_base=base, x=x, rows=rows, cols=cols, q=qq, c=np.asarray(c), h=np.asarray(h), tau=float(tau), kernel=K)
+np.savez(OUT/f'wall_{TAG}.npz', sp=np.asarray(SP_CUR*CORE), lud=LUD, nit=NIT, damp=DAMP, wq=np.asarray(WQ_CUR), WBASE=WBASE, J=J, S=Sw, est_limit=est['before the limit'], est_all=est['all groups'], est_base=base, x=x, rows=rows, cols=cols, q=qq, c=np.asarray(c), h=np.asarray(h), tau=float(tau), kernel=K)
 (OUT/f'wall_{TAG}.txt').write_text('\n'.join(lines) + '\n')

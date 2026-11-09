@@ -117,10 +117,13 @@ def kernel(h):
     Au, Ad, Al, Ar, l_ = jnp.exp(h[:5])
     r2 = OR**2 + OC**2
     cos2, sin2 = OR**2/r2, OC**2/r2
+    if 'lud' in z.files and bool(z['lud']):
+        l_ = jnp.where(OR > 0, l_, jnp.exp(h[9]))*cos2 + jnp.exp(h[10])*sin2
     return (jnp.where(OR > 0, Au, Ad)*cos2 + jnp.where(OC > 0, Ar, Al)*sin2)*jnp.exp(-(jnp.sqrt(r2) - 1)/l_)
 
 
 NIT_ = int(z['nit']) if 'nit' in z.files else 0
+SCALE = jnp.exp(jnp.asarray(z['sp'])) if 'sp' in z.files else 1.
 DAMP_ = float(z['damp']) if 'damp' in z.files else 0.5
 DPOW_ = len(z['h']) > 8 and float(z['h'][8]) != 0.
 
@@ -135,7 +138,7 @@ def model_t(lam, t):
         def step(S, o):
             k_, dr, dc, ok_ = o
             dQ = DW*jax.nn.softplus((X - jnp.roll(X, (-dr, -dc), axis=(1, 2)))/DW)
-            F = k_*gate_*dQ*ok_*(jnp.exp(hj[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW_ else 1.)
+            F = SCALE*k_*gate_*dQ*ok_*(jnp.exp(hj[8]*jnp.log(jnp.maximum(dQ, 1.)/2e4)) if DPOW_ else 1.)
             return S - F + keep_g*jnp.roll(F, (dr, dc), axis=(1, 2)), None
         return jax.lax.scan(step, Q, (K, ODR, ODC, OK_))[0]
 
@@ -184,7 +187,7 @@ def load(k):
 
 
 V = {k: load(k) for k in TRAIN + ['wasp39']}
-off = 3 + NH + 1 + NR*NC + (NR*NC if WALL else 0)
+off = 3 + NH + 1 + NR*NC + (NR*NC if WALL else 0) + (NR*NC if 'sp' in z.files else 0)
 LAM = {}
 for k in TRAIN:
     LAM[k] = np.exp(x_[off:off + NR*NC].reshape(NR, NC))
