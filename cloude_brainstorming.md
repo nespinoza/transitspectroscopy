@@ -707,6 +707,25 @@ Code: `pixel_wall.py ... dpow rowamt sp visA|visB`; logs `validation/runs/prism_
 
 ---
 
+## All 12 other visits, WASP-39 fully held out (10 November)
+
+Code: `pixel_wall.py all12 9000 wall_dp dpow rowamt sp`; logs `validation/runs/prism_multi/pixel/{wall,eval_wall}_all12.log`, `w39plots_all12.log`. Starts from `wall_dp`, which never saw WASP-39 (chain `delta_wfl` -> `w1` -> `dp`). Compared with `wall_dp` itself (same training, no per-pixel or row amounts).
+
+| WASP-39 held out | `wall_dp` (no per-pixel) | `all12` (row + per-pixel) | lamp sum |
+|---|---|---|---|
+| Training loss | 207k | 174k | |
+| WASP-39 loss per value | 40.0 | 28.3 | |
+| Rough depth scatter, no factor | 357 | 262 | 166 |
+| Columns 90-107 / 108-125 | 207 / 386 | 295 / 165 | 193 / 120 |
+| Dimming 105-121, groups 3-5 (measured .856 .849 .702) | .876 .879 .746 | .856 .815 .655 | |
+
+- Per-pixel sharing helps a truly held-out WASP-39 (40.0 to 28.3; depth scatter 357 to 262), but still doesn't reach the lamp sum (166), in either half of the patch.
+- Factors now reproduce better against the half fits: row 15 r +0.98 / +0.74, row 16 +0.80 / +0.87, row 14 +0.68 / +0.60.
+- The model overshoots the late dimming (group 5: .655 vs .702 measured), the regime where row 14 also fills in WASP-39 but in no training visit.
+- Core residuals 25x the noise, in and out of transit alike (r 0.98).
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
