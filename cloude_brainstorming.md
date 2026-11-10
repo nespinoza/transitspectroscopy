@@ -696,6 +696,17 @@ Code: `validation/prism_multi/pixel_wall.py ... sp | sp lud | selfc8`; logs `val
 
 ---
 
+## Per-pixel sharing factors from two halves of the visits (9 November, added later)
+
+Code: `pixel_wall.py ... dpow rowamt sp visA|visB`; logs `validation/runs/prism_multi/pixel/{wall,eval_wall}_{hA,hB}.log`. Each half trains on 6 visits (A: TRAPPIST-1 1 and 3, HATS-72, TOI-3984, LP 791-18, WASP-6; B: TRAPPIST-1 2 and 4, TOI-3714, Kepler-51, PH2, WASP-19). No WASP-39 data in either, so WASP-39 is truly held out. The other half's visits get light-only fits.
+
+- **Factors agree only partly.** Total sharing amount per pixel (row amount x per-pixel factor), A vs B across columns: row 14 r +0.53, row 15 +0.65, row 16 +0.50 (fine pattern +0.47, +0.53, +0.32). Real, but about half the spread is fit-dependent.
+- **Row level differs between halves:** global amplitude x row-15 amount about 0.29 (A) vs 0.17 (B). The level isn't well pinned by 6 visits.
+- **Unseen visits fit about as well as seen ones:** e.g. TRAPPIST-1 visit 2 4.9 (unseen, A) vs 4.4 (seen, B); worst are HATS-72 16.9 and WASP-6 13.9 unseen vs 10.0 and 8.1 seen.
+- **WASP-39, truly held out:** loss per value 26.0 (A), 32.0 (B), against 16.6 with its out-of-transit ramps in training. Rough depth scatter 210 and 252 ppm, against 166 for the lamp sum. So without WASP-39 in training the model does not beat the lamp sum; the earlier 146-165 ppm needed WASP-39's own ramps.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
