@@ -123,7 +123,7 @@ def kernel(h):
 
 
 NIT_ = int(z['nit']) if 'nit' in z.files else 0
-SCALE = jnp.exp(jnp.asarray(z['sp'])) if 'sp' in z.files else 1.
+SCALE = jnp.asarray(z['scale']) if 'scale' in z.files else (jnp.exp(jnp.asarray(z['sp'])) if 'sp' in z.files else 1.)
 DAMP_ = float(z['damp']) if 'damp' in z.files else 0.5
 DPOW_ = len(z['h']) > 8 and float(z['h'][8]) != 0.
 
