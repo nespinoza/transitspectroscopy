@@ -1,0 +1,348 @@
+"""Up-the-ramp counts per pixel with pixel boundaries that move as charge is stored (basic version).
+
+Physical picture. A pixel collects the light that falls between its two boundaries. As a pixel
+stores charge its collecting region shrinks, so each boundary moves towards the fuller pixel
+and the neighbour collects the light in the strip that changed hands. The charge moved is the
+light in that strip, so it depends on where the light sits inside the pixel, not only on the
+counts of the two pixels. A pixel at full well still collects, and passes on what it cannot
+hold: part lands on the pixels above and below (with a faint tail further out), the rest is
+lost. Pixels that are full pass on what they receive.
+
+Model, one column at a time, rows along y:
+  boundary between rows i and i+1:  y = i + 1/2 + s(Q[i+1]) - s(Q[i])
+  s(Q) = a Q/WREF + b (-ln(1 - rho u) - rho u),  u = Q/W       (pixels; W = full well)
+  dQ[i]/dt = light between the boundaries of pixel i, from a continuous profile of the light
+  Q > W: the excess moves along the column with weights w(d), `keep` of it arrives
+The profile of the light across rows is a Gaussian core plus two-sided exponential wings, fitted
+per visit and column to the rates of the first group; it only supplies the light in the strips
+that change hands, the rate of every pixel stays free. Recorded counts have the inter-pixel
+capacitance removed (fixed values) and go through the lamp curve (fixed); there is no free
+curve, no map of onsets and no map of amounts of sharing.
+
+  python prism_multi/pixel_subpix.py <tag> <maxiter> [flat] [noipc] [nsubN]   (from validation/)
+    flat    the light at a boundary is the mean of the two pixels (pixel space, for comparison)
+    noipc   keep the inter-pixel capacitance in the data
+Reads runs/prism_multi/pixel/medians.npz (median ramps of 13 visits). Trains on 12 visits and
+tests on WASP-39 out of transit with only the light fitted (and the wall of the pixels
+that reach it in that visit). Writes
+runs/prism_multi/pixel/subpix_<tag>.npz and .log.
+"""
+
+import sys
+import time
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from jax.scipy.special import ndtr
+from scipy.optimize import least_squares, minimize
+
+jax.config.update('jax_enable_x64', True)
+sys.path.insert(0, 'prism_multi')
+import prism_colsum_lc as C  # noqa: E402
+
+TAG, MAXIT = sys.argv[1], int(sys.argv[2])
+FLAT, NOIPC = 'flat' in sys.argv[3:], 'noipc' in sys.argv[3:]
+NSUB = int([a[4:] for a in sys.argv[3:] if a.startswith('nsub')][0]) if any(
+    a.startswith('nsub') for a in sys.argv[3:]) else 6
+OUT = Path('runs/prism_multi/pixel')
+C0, C1 = 90, 126
+AV, AH = 0.0058, 0.0068          # inter-pixel capacitance per vertical and horizontal neighbour
+SIG, DW, NCAS, RK, WREF = 3., 100., 3, 5, 6.5e4
+TRAIN = ['trappist1a', 'trappist1b', 'trappist1c', 'trappist1d', 'hats72', 'toi3714', 'toi3984',
+         'kepler51', 'lp791', 'ph2a', 'wasp6', 'wasp19a']
+TEST = 'wasp39'
+LAMP = C.own_curve('lamp')
+W0 = float(LAMP(np.array(55.3e3)))
+
+
+def log(s):
+    print(s, flush=True)
+    with open(OUT/f'subpix_{TAG}.log', 'a') as f:
+        f.write(s + '\n')
+
+
+def prepare(X, rows, cols):
+    """Patch hot pixels, remove the inter-pixel capacitance, cut the columns, apply the lamp curve.
+
+    Parameters
+    ----------
+    X : ndarray
+        Recorded counts, (groups, rows, columns).
+    rows, cols : ndarray
+        Detector rows and columns of X.
+
+    Returns
+    -------
+    recorded, linear : ndarray
+        Recorded counts and the lamp-linearised counts for columns C0 to C1 - 1.
+    """
+    X = X.astype(float).copy()
+    for rr, cc in C.HOT:
+        if rr in rows and cc in cols:
+            i, j = list(rows).index(rr), list(cols).index(cc)
+            X[:, i, j] = 0.5*(X[:, i, j - 1] + X[:, i, j + 1])
+    Y = X
+    if not NOIPC:
+        P = np.pad(X, ((0, 0), (1, 1), (1, 1)), mode='edge')
+        Y = X - AV*(P[:, :-2, 1:-1] + P[:, 2:, 1:-1] - 2*X) - AH*(P[:, 1:-1, :-2]
+                                                                + P[:, 1:-1, 2:] - 2*X)
+    j = (cols >= C0) & (cols < C1)
+    return X[:, :, j], np.asarray(LAMP(Y[:, :, j]))
+
+
+def cum_wing(d, B, hl, hr, xp=np):
+    """Light of the wings below a point d rows from the centre of the trace."""
+    return B*xp.where(d < 0, hl*xp.exp(xp.minimum(d, 0.)/hl),
+                      hl + hr*(1 - xp.exp(-xp.maximum(d, 0.)/hr)))
+
+
+def fit_profile(r, rows):
+    """Continuous profile of the light across rows for one column.
+
+    Parameters
+    ----------
+    r : ndarray
+        Rate of every row (first group, lamp-linearised).
+    rows : ndarray
+        Detector rows.
+
+    Returns
+    -------
+    ndarray
+        Core amplitude, centre, width, wing density at the centre, wing lengths below and above.
+    """
+    from scipy.special import ndtr as nd
+    use = (rows >= 10) & (rows <= 20)
+    y = rows[use].astype(float)
+    obs = np.log(np.maximum(r[use], 1.))
+    core = (rows >= 13) & (rows <= 17)
+    mu0 = np.sum(rows[core]*r[core])/np.sum(r[core])
+
+    def pix(p):
+        A, mu, sg, B, hl, hr = np.exp(p[0]), p[1], np.exp(p[2]), np.exp(p[3]), np.exp(p[4]), \
+            np.exp(p[5])
+        lo, hi = y - 0.5 - mu, y + 0.5 - mu
+        return A*(nd(hi/sg) - nd(lo/sg)) + cum_wing(hi, B, hl, hr) - cum_wing(lo, B, hl, hr)
+
+    p0 = np.array([np.log(r.max()/0.6), mu0, np.log(0.5), np.log(max(r[rows == 13][0], 1.)),
+                   np.log(1.7), np.log(1.7)])
+    lo_b = [-np.inf, mu0 - 0.4, np.log(0.25), -np.inf, np.log(0.4), np.log(0.4)]
+    hi_b = [np.inf, mu0 + 0.4, np.log(1.0), np.inf, np.log(6.), np.log(6.)]
+    res = least_squares(lambda p: np.log(np.maximum(pix(p), 1e-3)) - obs, p0, bounds=(lo_b, hi_b))
+    p = res.x
+    return np.array([np.exp(p[0]), p[1], np.exp(p[2]), np.exp(p[3]), np.exp(p[4]), np.exp(p[5])]), \
+        np.sqrt(np.mean(res.fun**2))
+
+
+z = np.load(OUT/'medians.npz')
+rows, cols_all = z['rows'], z['cols']
+cols = cols_all[(cols_all >= C0) & (cols_all < C1)]
+NR, NC = len(rows), len(cols)
+EDGE = jnp.asarray(rows[:-1] + 0.5)
+REC, LIN, PROF = {}, {}, {}
+open(OUT/f'subpix_{TAG}.log', 'w').close()
+for k in TRAIN + [TEST]:
+    REC[k], LIN[k] = prepare(z[k], rows, cols_all)
+    fits = [fit_profile(LIN[k][0, :, j], rows) for j in range(NC)]
+    PROF[k] = np.array([f[0] for f in fits]).T                  # (6, NC)
+    log(f'{k:11s} groups {REC[k].shape[0]:2d}  profile: centre {np.median(PROF[k][1]):.3f}  core '
+        f'width {np.median(PROF[k][2]):.3f}  wing/core at centre '
+        f'{np.median(PROF[k][3]/(PROF[k][0]/(2.5066*PROF[k][2]))):.3f}  wing lengths '
+        f'{np.median(PROF[k][4]):.2f} {np.median(PROF[k][5]):.2f}  rms of log fit '
+        f'{np.median([f[1] for f in fits]):.3f}')
+sg_all = np.array([PROF[k][2] for k in TRAIN + [TEST]])
+log(f'core width per column, scatter between visits (median over columns): '
+    f'{np.median(sg_all.std(0)):.3f} pixels around {np.median(sg_all):.3f}')
+
+# starting walls: pixels that stop gaining counts show their own full well
+top = np.max([REC[k].max(0) for k in TRAIN], axis=0)
+flat_top = np.max([(REC[k][-1] - REC[k][-2] < 0.02*REC[k][0]) & (REC[k][-1] > 5.2e4)
+                   for k in TRAIN], axis=0)
+WQ0 = np.where(flat_top, (np.asarray(LAMP(top)) - W0)/1e3, 0.)
+log(f'{int(flat_top.sum())} pixels show a plateau in training; their wall starts at it')
+
+
+def spread(E, w):
+    """Charge passed on along the column: w[d-1] of it lands d rows away on each side."""
+    out = jnp.zeros_like(E)
+    for d in range(1, RK + 1):
+        out = out.at[d:].add(w[d - 1]*E[:-d])
+        out = out.at[:-d].add(w[d - 1]*E[d:])
+    return out
+
+
+def shift_of(Q, W, h):
+    """Movement of a boundary caused by the charge of one pixel, in pixels."""
+    a, b, rho = jnp.exp(h[0]), jnp.exp(h[1]), 0.999*jax.nn.sigmoid(h[2])
+    u = jnp.clip(Q/W, 0., 1.)
+    return a*Q/WREF + b*(-jnp.log1p(-rho*u) - rho*u)
+
+
+def model(lam, P, h, wq, ng):
+    """Stored charge at the end of every group.
+
+    Parameters
+    ----------
+    lam : array
+        Light per group for every pixel with all boundaries at rest, (rows, columns).
+    P : array
+        Profile of the light for every column, (6, columns), from fit_profile.
+    h : array
+        Shared parameters: a, b, rho of the boundary shift; wall; arriving fraction; weights of
+        two rows away and of the tail; length of the tail; first-group time offset.
+    wq : array
+        Offset of the wall of every pixel, kDN.
+    ng : int
+        Number of groups.
+
+    Returns
+    -------
+    array
+        Charge in lamp-linearised DN, (groups, rows, columns).
+    """
+    W = W0 + 2e3*h[3] + 1e3*wq
+    keep = jax.nn.sigmoid(h[4])
+    wts = jnp.concatenate([jnp.ones(1), jnp.exp(h[5:6]),
+                           jnp.exp(h[6] - jnp.arange(RK - 2)/jnp.exp(h[7]))])
+    wts = 0.5*keep*wts/wts.sum()
+    A, mu, sg, B, hl, hr = P
+    d0 = EDGE[:, None] - mu[None]
+    c0, w0 = A*ndtr(d0/sg), cum_wing(d0, B, hl, hr, jnp)
+
+    def sub(Q, dt):
+        s = shift_of(Q, W, h)
+        x = s[1:] - s[:-1]                     # the boundary moves towards the fuller pixel
+        if FLAT:
+            dF = x*0.5*(lam[1:] + lam[:-1])
+        else:
+            dF = A*ndtr((d0 + x)/sg) - c0 + cum_wing(d0 + x, B, hl, hr, jnp) - w0
+        J = lam + jnp.pad(dF, ((0, 1), (0, 0))) - jnp.pad(dF, ((1, 0), (0, 0)))
+        Q = Q + J*dt
+        for _ in range(NCAS):
+            E = DW*jax.nn.softplus((Q - W)/DW)
+            Q = Q - E + spread(E, wts)
+        Q = Q - DW*jax.nn.softplus((Q - W)/DW)
+        return Q, Q
+
+    dts = (jnp.ones(ng*NSUB)/NSUB).at[:NSUB].mul(1 + 0.01*h[8])
+    return jax.lax.scan(sub, jnp.zeros_like(lam), dts)[1][NSUB - 1::NSUB]
+
+
+def robust(r):
+    return jnp.sqrt(1 + r**2) - 1
+
+
+H0 = np.array([np.log(0.10), np.log(0.02), 2., 0., 1., np.log(0.04), np.log(0.003), np.log(1.5),
+               0.])
+NH = len(H0)
+idx, n = {}, NH + NR*NC
+for k in TRAIN:
+    idx[k] = (n, n + NR*NC)
+    n += NR*NC
+x0 = np.zeros(n)
+x0[:NH] = H0
+x0[NH:NH + NR*NC] = WQ0.ravel()
+for k in TRAIN:
+    x0[slice(*idx[k])] = np.log(np.maximum(LIN[k][0], 5.)).ravel()
+Dj = {k: jnp.asarray(LIN[k]) for k in LIN}
+Pj = {k: jnp.asarray(PROF[k]) for k in PROF}
+WQ0j = jnp.asarray(WQ0)
+
+
+def loss(x):
+    h, wq = x[:NH], x[NH:NH + NR*NC].reshape(NR, NC)
+    tot = 0.
+    for k in TRAIN:
+        S = model(jnp.exp(x[slice(*idx[k])].reshape(NR, NC)), Pj[k], h, wq, Dj[k].shape[0])
+        tot = tot + jnp.sum(robust((Dj[k] - S)/SIG))
+    return tot + jnp.sum(robust(wq - WQ0j))
+
+
+def run(fun, x, maxiter):
+    vg = jax.jit(jax.value_and_grad(fun))
+
+    def f(v):
+        a, g = vg(jnp.asarray(v))
+        return float(a), np.asarray(g, float)
+    return minimize(f, x, jac=True, method='L-BFGS-B', options=dict(maxiter=maxiter, maxfun=2*maxiter))
+
+
+def classes(X, D, S):
+    """Median |miss|/increment by state, as in pixel_wall.py."""
+    inc = np.diff(np.r_[np.zeros((1,) + X.shape[1:]), X], axis=0)
+    miss = np.abs(np.asarray(S) - D)
+    frac = miss/np.maximum(np.abs(inc), 30.)
+    pk = np.maximum.reduce([np.roll(X, s_, axis=a) for s_, a in ((1, 1), (-1, 1), (1, 2), (-1, 2))])
+    full = pk > 53e3
+    out = {}
+    for lab, sel in (('quiet, 1-5 kDN', (X > 1e3) & (X < 5e3) & ~full),
+                     ('own 5-20 kDN', (X >= 5e3) & (X < 2e4) & ~full),
+                     ('own 20-40 kDN', (X >= 2e4) & (X < 4e4) & ~full),
+                     ('own 40-53 kDN', (X >= 4e4) & (X < 5.3e4) & ~full),
+                     ('own < 40 kDN, next to > 53', (X < 4e4) & full), ('own > 53 kDN', X >= 5.3e4)):
+        if sel.sum():
+            out[lab] = (float(np.median(frac[sel])), float(np.median(miss[sel])), int(sel.sum()))
+    return out
+
+
+LABS = ('quiet, 1-5 kDN', 'own 5-20 kDN', 'own 20-40 kDN', 'own 40-53 kDN',
+        'own < 40 kDN, next to > 53', 'own > 53 kDN')
+t0 = time.time()
+log(f'{"pixel space (flat)" if FLAT else "sub-pixel profile"}; capacitance '
+    f'{"kept" if NOIPC else "removed"}; {NSUB} steps per group; {n} parameters, {NH} shared; '
+    f'start loss {float(loss(jnp.asarray(x0))):.0f}')
+res = run(loss, x0, MAXIT)
+x = res.x
+h, wq = x[:NH], x[NH:NH + NR*NC].reshape(NR, NC)
+log(f'fit: loss {res.fun:.0f} after {res.nit} iterations ({res.message}); {time.time() - t0:.0f} s')
+a_, b_, rho_ = np.exp(h[0]), np.exp(h[1]), 0.999/(1 + np.exp(-h[2]))
+wts = np.r_[1., np.exp(h[5]), np.exp(h[6] - np.arange(RK - 2)/np.exp(h[7]))]
+wts = wts/wts.sum()
+log(f'boundary shift: a {a_:.4f} pixels per {WREF/1e3:.0f} kDN ({a_/WREF*1e6:.2f}e-6 per DN), '
+    f'b {b_:.4f}, rho {rho_:.4f}')
+uu = np.array([0.25, 0.5, 0.75, 0.9, 1.0])
+ss = a_*uu*(W0 + 2e3*h[3])/WREF + b_*(-np.log1p(-rho_*uu) - rho_*uu)
+log('  shift (pixels) at 25, 50, 75, 90, 100% of full well: ' + ' '.join(f'{v:.3f}' for v in ss))
+log(f'wall {(W0 + 2e3*h[3])/1e3:.2f} kDN (lamp-linearised); arrives {1/(1 + np.exp(-h[4])):.3f}; '
+    f'share by distance 1..{RK}: ' + ' '.join(f'{v:.4f}' for v in wts)
+    + f'; first group {1 + 0.01*h[8]:.4f}')
+pred = {k: classes(REC[k], LIN[k], model(jnp.exp(jnp.asarray(x[slice(*idx[k])].reshape(NR, NC))),
+                                         Pj[k], jnp.asarray(h), jnp.asarray(wq), REC[k].shape[0]))
+        for k in TRAIN}
+log('training misfit, median |miss| / increment (median |miss| DN, number of values):')
+for lab in LABS:
+    v = np.array([pred[k][lab] for k in TRAIN if lab in pred[k]])
+    if len(v):
+        log(f'  {lab:28s}: {100*np.median(v[:, 0]):6.2f}% ({np.median(v[:, 1]):5.0f} DN, '
+            f'n {int(v[:, 2].sum())})')
+
+# ---- held-out visit: the light is fitted, and the wall of pixels that show their own plateau
+hj = jnp.asarray(h)
+ngT = REC[TEST].shape[0]
+RT = REC[TEST]
+MT = (RT[-1] - RT[-2] < 0.02*RT[0]) & (RT[-1] > 5.2e4)
+wq_start = np.where(MT, (np.asarray(LAMP(RT[-1])) - W0 - 2e3*h[3])/1e3, wq)
+MTj, wqj = jnp.asarray(MT), jnp.asarray(wq)
+
+
+def loss_test(v):
+    wt = jnp.where(MTj, v[NR*NC:].reshape(NR, NC), wqj)
+    S = model(jnp.exp(v[:NR*NC].reshape(NR, NC)), Pj[TEST], hj, wt, ngT)
+    return jnp.sum(robust((Dj[TEST] - S)/SIG))
+
+
+rl = run(loss_test, np.r_[np.log(np.maximum(LIN[TEST][0], 5.)).ravel(), wq_start.ravel()], 3000)
+lamT = np.exp(rl.x[:NR*NC].reshape(NR, NC))
+wqT = np.where(MT, rl.x[NR*NC:].reshape(NR, NC), wq)
+ST = np.asarray(model(jnp.asarray(lamT), Pj[TEST], hj, jnp.asarray(wqT), ngT))
+log(f'{int(MT.sum())} pixels of {TEST} show a plateau; their walls are fitted with the light')
+log(f'held-out {TEST}, shared parameters frozen, light fitted ({rl.nit} iterations): '
+    'median |miss| / increment')
+for lab, v in classes(REC[TEST], LIN[TEST], ST).items():
+    log(f'  {lab:28s}: {100*v[0]:6.2f}% ({v[1]:5.0f} DN, n {v[2]})')
+np.savez(OUT/f'subpix_{TAG}.npz', x=x, h=h, wq=wq, rows=rows, cols=cols, train=TRAIN,
+         test_model=ST, test_linear=LIN[TEST], test_recorded=REC[TEST], test_light=lamT,
+         test_profile=PROF[TEST], test_wq=wqT)
+log(f'done in {time.time() - t0:.0f} s')
