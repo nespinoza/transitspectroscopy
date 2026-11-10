@@ -122,6 +122,35 @@ with PdfPages(DOC/f'wasp39_in_out_{TAGARG}.pdf') as pdf:
     pdf.savefig(fig, dpi=120)
     fig.savefig(DOC/f'wasp39_residuals_{TAGARG}.png', dpi=120)
     plt.close(fig)
+    # counts per group: data and model, with data minus model below
+    g5 = np.arange(1, 6)
+    fig = plt.figure(figsize=(10.5, 11.5))
+    outer = fig.add_gridspec(3, 3, hspace=0.32, wspace=0.28)
+    for a_i, dr in enumerate((1, 0, -1)):
+        for a_j, dc in enumerate((-1, 0, 1)):
+            i, j = ir + dr, ic + dc
+            sub = outer[a_i, a_j].subgridspec(2, 1, height_ratios=(2.2, 1), hspace=0.06)
+            a, b = fig.add_subplot(sub[0]), fig.add_subplot(sub[1])
+            for lab_, M_, X_, col_, mk in (('out of transit', Mout, Xo, BLUE, 'o'), ('in transit', Min, Xi, ORANGE, 's')):
+                a.plot(g5, X_[:, i, j]/1e3, '-', color=col_, lw=1.5, label=f'model, {lab_}')
+                a.plot(g5, M_[:, i, j]/1e3, mk, color=col_, ms=5, mfc='none' if mk == 's' else col_, label=f'data, {lab_}')
+                b.plot(g5, (M_[:, i, j] - X_[:, i, j])/1e3, mk + '-', color=col_, lw=1.2, ms=4, mfc='none' if mk == 's' else col_)
+            b.axhline(0, color=INK2, lw=0.8)
+            a.set_title(f'row {rows[i]}, col {cols[j]}' + ('  (brightest)' if dr == 0 and dc == 0 else ''), fontsize=10)
+            a.set_xticks(g5)
+            a.set_xticklabels([])
+            b.set_xticks(g5)
+            if a_j == 0:
+                a.set_ylabel('counts (kDN)')
+                b.set_ylabel('data - model\n(kDN)')
+            if a_i == 2:
+                b.set_xlabel('group')
+            if dr == 0 and dc == 0:
+                a.legend(fontsize=7, loc='lower right')
+    fig.suptitle(f'WASP-39 counts per group, data and model ({TAGARG})', x=0.02, ha='left', fontsize=12)
+    pdf.savefig(fig, dpi=120)
+    fig.savefig(DOC/f'wasp39_ramps_{TAGARG}.png', dpi=120, bbox_inches='tight')
+    plt.close(fig)
     # what the depth uses: in minus out, data and model
     fig, ax = plt.subplots(3, 3, figsize=(10.5, 9.2), sharex=True)
     for a_i, dr in enumerate((1, 0, -1)):
