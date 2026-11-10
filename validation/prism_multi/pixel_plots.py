@@ -188,10 +188,13 @@ def load(k):
 
 V = {k: load(k) for k in TRAIN + ['wasp39']}
 off = 3 + NH + 1 + NR*NC + (NR*NC if WALL else 0) + (NR*NC if 'sp' in z.files else 0)
+SAVED = [str(v) for v in z['train']] if 'train' in z.files else TRAIN
 LAM = {}
-for k in TRAIN:
-    LAM[k] = np.exp(x_[off:off + NR*NC].reshape(NR, NC))
+for k in SAVED:
+    if k in TRAIN:
+        LAM[k] = np.exp(x_[off:off + NR*NC].reshape(NR, NC))
     off += NR*NC
+HELD = [k for k in TRAIN if k not in LAM]           # visits the fit did not see: their light is fitted below
 inside = np.zeros((NR, NC), bool)
 inside[:, PAD:-PAD] = True
 ins = jnp.asarray(inside)
@@ -203,6 +206,14 @@ rl = minimize(lambda v: tuple(np.asarray(a, float).ravel() if a.ndim else float(
               np.log(np.maximum(V['wasp39'][0], 5.)).ravel(), jac=True, method='L-BFGS-B', options=dict(maxiter=4000))
 LAM['wasp39'] = np.exp(rl.x.reshape(NR, NC))
 log(f'WASP-39 light fit: loss per value {rl.fun/(5*float(ins.sum())):.1f}, {rl.nit} iterations')
+for k in HELD:
+    LXk = jnp.asarray(lin_np(V[k]))
+    tgk = jnp.arange(1., V[k].shape[0] + 1.).at[0].add(tau)
+    fk = jax.jit(jax.value_and_grad(lambda l: jnp.sum((jnp.sqrt(1 + ((LXk - model_t(jnp.exp(l), tgk)[0])/SIG)**2) - 1)*ins[None])))
+    rk = minimize(lambda v: tuple(np.asarray(a, float).ravel() if a.ndim else float(a) for a in fk(jnp.asarray(v.reshape(NR, NC)))),
+                  np.log(np.maximum(V[k][0], 5.)).ravel(), jac=True, method='L-BFGS-B', options=dict(maxiter=4000))
+    LAM[k] = np.exp(rk.x.reshape(NR, NC))
+    log(f'held-out {k} light fit: loss per value {rk.fun/(V[k].shape[0]*float(ins.sum())):.1f}, {rk.nit} iterations')
 # 1. observed against linear, one page per dataset
 NICE = {'trappist1a': 'TRAPPIST-1 visit 1', 'trappist1b': 'TRAPPIST-1 visit 2', 'trappist1c': 'TRAPPIST-1 visit 3', 'trappist1d': 'TRAPPIST-1 visit 4', 'hats72': 'HATS-72',
         'toi3714': 'TOI-3714', 'toi3984': 'TOI-3984', 'kepler51': 'Kepler-51', 'lp791': 'LP 791-18', 'ph2a': 'PH2', 'wasp6': 'WASP-6', 'wasp19a': 'WASP-19', 'wasp39': 'WASP-39 (held out)'}

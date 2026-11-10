@@ -71,6 +71,12 @@ def load(k):
 
 
 TRAIN = ['trappist1a', 'trappist1b', 'trappist1c', 'trappist1d', 'hats72', 'toi3714', 'toi3984', 'kepler51', 'lp791', 'ph2a', 'wasp6', 'wasp19a']
+FULL = list(TRAIN)
+HALVES = {'visA': ['trappist1a', 'trappist1c', 'hats72', 'toi3984', 'lp791', 'wasp6'],
+          'visB': ['trappist1b', 'trappist1d', 'toi3714', 'kepler51', 'ph2a', 'wasp19a']}
+VIS = [a for a in sys.argv[4:] if a in HALVES]
+if VIS:
+    TRAIN = [k for k in TRAIN if k in HALVES[VIS[0]]]   # train on half of the visits only
 V = {}
 for k in TRAIN:
     r, t_, rows, cols = load(k)
@@ -295,11 +301,14 @@ else:
     x[slice(*idx['tau'])] = xw[10:11]
     x[slice(*idx['q'])] = xw[11:11 + NR*NC]
     o_ = 11 + NR*NC
-n_saved = (len(xw) - o_)//(NR*NC)                  # visits stored in the fit we start from, in training order
-for k in TRAIN[:n_saved]:
-    x[slice(*idx[k])] = xw[o_:o_ + NR*NC]
-    o_ += NR*NC
-log(f'warm start: {n_saved} visits carried over' + (f'; new: {TRAIN[n_saved:]}' if len(TRAIN) > n_saved else ''))
+n_saved = (len(xw) - o_)//(NR*NC)                  # visits stored in the fit we start from, in their order
+zs_ = np.load(OUT/f'{FROM}.npz') if FROM.startswith('wall_') else {}
+saved = [str(v) for v in zs_['train']] if 'train' in getattr(zs_, 'files', []) else FULL + ['wasp39oot']
+saved = saved[:n_saved]
+for i_, k in enumerate(saved):
+    if k in idx:
+        x[slice(*idx[k])] = xw[o_ + i_*NR*NC:o_ + (i_ + 1)*NR*NC]
+log(f'warm start: {sum(k in idx for k in saved)} visits carried over' + (f'; new: {[k for k in TRAIN if k not in saved]}' if any(k not in saved for k in TRAIN) else ''))
 WQ_CUR = jnp.zeros((NR, NC))
 SP_CUR = jnp.zeros((NR, NC))
 log(f'warm start from {FROM}; wall starts at {WBASE/1e3:.1f} kDN (linearised), common to all pixels')
@@ -459,5 +468,5 @@ km_ = np.interp(cols, kmeas['wasp39_cols'], kmeas['wasp39_k'])
 hp_ = lambda y: y - np.median(y)
 from scipy.ndimage import median_filter  # noqa: E402
 log(f'model factor from the Jacobian, columns {C0}-{C1 - 1}: median {np.median(kmod[sel]):.4f}, pattern {100*np.std((kmod - median_filter(kmod, 9, mode="nearest"))[sel]):.2f}%; measured factor pattern {100*np.std((km_ - median_filter(km_, 9, mode="nearest"))[sel]):.2f}%; r {np.corrcoef((kmod - median_filter(kmod, 9, mode="nearest"))[sel], (km_ - median_filter(km_, 9, mode="nearest"))[sel])[0, 1]:+.2f}')
-np.savez(OUT/f'wall_{TAG}.npz', scale=np.asarray(jnp.exp(SP_CUR*CORE + (h[11]*ROW14 + h[12]*ROW15 + h[13]*ROW16 if ROWAMT else 0.))), sp=np.asarray(SP_CUR*CORE), lud=LUD, nit=NIT, damp=DAMP, wq=np.asarray(WQ_CUR), WBASE=WBASE, J=J, S=Sw, est_limit=est['before the limit'], est_all=est['all groups'], est_base=base, x=x, rows=rows, cols=cols, q=qq, c=np.asarray(c), h=np.asarray(h), tau=float(tau), kernel=K)
+np.savez(OUT/f'wall_{TAG}.npz', train=np.array(TRAIN), scale=np.asarray(jnp.exp(SP_CUR*CORE + (h[11]*ROW14 + h[12]*ROW15 + h[13]*ROW16 if ROWAMT else 0.))), sp=np.asarray(SP_CUR*CORE), lud=LUD, nit=NIT, damp=DAMP, wq=np.asarray(WQ_CUR), WBASE=WBASE, J=J, S=Sw, est_limit=est['before the limit'], est_all=est['all groups'], est_base=base, x=x, rows=rows, cols=cols, q=qq, c=np.asarray(c), h=np.asarray(h), tau=float(tau), kernel=K)
 (OUT/f'wall_{TAG}.txt').write_text('\n'.join(lines) + '\n')
