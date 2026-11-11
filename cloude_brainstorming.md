@@ -941,6 +941,30 @@ Change of the counts gained from group 1 to 2, rows 14 / 16 (DN): `flatNO` 749 /
 
 ---
 
+## Moving boundaries vs pixel space on equal terms; first group per visit; TOI-4010 in training (11 November)
+
+Code: `pixel_subpix.py` switches `fg` (first-group factor per visit), `offfaint` (offsets free only where group 1 is below 5 kDN, brighter pixels take the faint mean of their row parity), `toi` (TOI-4010 x3 in training, `medians_extra.npz`). All runs `noise off fwd onekeep`, 2500 iterations (not converged). Plot: `prism_multi/pixel_compare_plot.py <tag>,<tag>` -> `doc/pixel/compare_*_w39.png`.
+
+Held-out WASP-39, median miss on counts gained per group (DN):
+
+| | `flatNFO` | `subNFO` | `flatG` | `subG` | `flatGT` | `subGT` |
+|---|---|---|---|---|---|---|
+| Own 5-20 kDN | 38 | 39 | 54 | 74 | 53 | 60 |
+| Own 20-40 kDN | 94 | 54 | 155 | 84 | 141 | 131 |
+| Own 40-53 kDN | 142 | 171 | 275 | 148 | 256 | 112 |
+| Next to a full pixel | 494 | 490 | 417 | 471 | 369 | 502 |
+| Full pixel | 39 | 42 | 50 | 42 | 38 | 37 |
+| Column sum, groups 4 / 5 | -925 / -1450 | -1023 / -1805 | -793 / -1324 | -1009 / -1871 | -598 / -1021 | -817 / -1308 |
+
+Row 15, model - data at groups 1 / 2 / 3, 16-84% range over 36 columns: `flatNFO` [-47,+114] [-204,+255] [-142,+569]; `subGT` [-106,+584] [-358,+554] [-349,+827]; `flatGT` [-409,+263] [-514,+503] [-606,+1109].
+
+- Moving boundaries beat pixel space only at 20-40 kDN (54 against 94 DN) and in the column sum of groups 1-3; elsewhere they tie.
+- Per-visit first-group factors: 0.985-1.017. Second family (HATS-72, PH2, WASP-6, WASP-19) 0.991-0.998, WASP-39 0.985-0.996, Kepler-51 1.010-1.017 (17 groups; probably absorbing something else).
+- With offsets held to the faint pixels, core offsets are bias-sized (row 15 median -22 to +2 DN), but the pre-fill misses rise (5-20 kDN 38 -> 53-74 DN) and row 15 scatters by several hundred DN between columns from group 1. The free core offsets were hiding a real misfit of the brightest pixel at group 1-2: the drop of its gain from group 1 to 2 is not what lamp curve + sharing give, and it differs from column to column. Next: per-pixel ratio of gains 2/1 for row 15, data against model, across visits (does it repeat per pixel?).
+- TOI-4010 in training helps the post-fill column loss in both models (groups 4/5: -925/-1450 -> -598/-1021 pixel space; -1023/-1805 -> -817/-1308 moving boundaries) and next to full in pixel space (494 -> 369 DN). Still 0.6-1.3 kDN short; the per-pixel passed-on fraction is off in all of these runs (`onekeep`).
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

@@ -1823,3 +1823,4 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 ## 2026-11-11: noise model, offsets, forward model (pixel space)
 
 - [x] pixel_subpix.py switches noise / off / fwd. Held-out WASP-39 per-group misses: 5-20 kDN 136 -> 38 DN, full pixels 251 -> 39 DN (forward model). Next to full unchanged (~500 DN). Core offsets absorb the group-1 deficit; needs a per-visit first-group term. Re-test moving boundaries under the new loss.
+- [x] Equal-terms test: moving boundaries beat pixel space only at 20-40 kDN (54 vs 94 DN). Per-visit first group 0.985-1.017. Faint-only offsets expose a row-15 group-1/2 misfit of several hundred DN that free offsets hid. TOI-4010 in training: column loss at groups 4/5 down by 0.3-0.5 kDN.

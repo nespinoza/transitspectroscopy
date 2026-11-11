@@ -37,6 +37,10 @@ curve, no map of onsets and no map of amounts of sharing.
     fwd        forward model in recorded counts: charge, inverse lamp curve, capacitance only
                between pixels that are not full (a full pixel reads its plateau), offset;
                compared with the recorded counts, nothing is removed from the data
+    fg         a first-group factor per visit (the group-1 deficit that follows the light)
+    offfaint   offsets free only for faint pixels (group 1 below 5 kDN); brighter pixels take the
+               mean of the faint pixels of the same row parity in that visit
+    toi        add the three TOI-4010 visits to the training (two adjacent full pixels)
 Reads runs/prism_multi/pixel/medians.npz (median ramps of 13 visits). Trains on 12 visits and
 tests on WASP-39 out of transit with only the light fitted (and the wall of the pixels
 that reach it in that visit). Writes
@@ -68,6 +72,7 @@ def option(name, default, cast=int):
 FLAT, NOIPC, ONEKEEP = 'flat' in ARGS, 'noipc' in ARGS, 'onekeep' in ARGS
 NOISE, OFF, FWD = 'noise' in ARGS, 'off' in ARGS, 'fwd' in ARGS
 assert NOISE or not OFF, 'off needs noise'
+FG, OFFFAINT, TOIV = 'fg' in ARGS, 'offfaint' in ARGS, 'toi' in ARGS
 NSUB, FROM, NPRE = option('nsub', 6), option('from', None, str), option('pre', 0)
 OUT = Path('runs/prism_multi/pixel')
 C0, C1 = 90, 126
@@ -76,6 +81,8 @@ SIG, DW, NCAS, RK, WREF = 3., 100., 6, 5, 6.5e4
 TRAIN = ['trappist1a', 'trappist1b', 'trappist1c', 'trappist1d', 'hats72', 'toi3714', 'toi3984',
          'kepler51', 'lp791', 'ph2a', 'wasp6', 'wasp19a']
 TEST = 'wasp39'
+if 'toi' in sys.argv[3:]:
+    TRAIN = TRAIN + ['toi4010', 'toi4010b', 'toi4010c']
 LAMP = C.own_curve('lamp')
 W0 = float(LAMP(np.array(55.3e3)))
 NINT, HUB, OFFSIG = 200, 4., 15.
@@ -173,6 +180,7 @@ def fit_profile(r, rows):
 
 
 z = np.load(OUT/'medians.npz')
+z2 = np.load(OUT/'medians_extra.npz')          # visits cached later (TOI-4010, ...)
 rows, cols_all = z['rows'], z['cols']
 cols = cols_all[(cols_all >= C0) & (cols_all < C1)]
 NR, NC = len(rows), len(cols)
@@ -180,7 +188,7 @@ EDGE = jnp.asarray(rows[:-1] + 0.5)
 REC, LIN, PROF = {}, {}, {}
 open(OUT/f'subpix_{TAG}.log', 'w').close()
 for k in TRAIN + [TEST]:
-    REC[k], LIN[k] = prepare(z[k], rows, cols_all)
+    REC[k], LIN[k] = prepare((z if k in z.files else z2)[k], rows, cols_all)
     fits = [fit_profile(LIN[k][0, :, j], rows) for j in range(NC)]
     PROF[k] = np.array([f[0] for f in fits]).T                  # (6, NC)
     log(f'{k:11s} groups {REC[k].shape[0]:2d}  profile: centre {np.median(PROF[k][1]):.3f}  core '
@@ -304,7 +312,14 @@ def fit_offset(D, S, sg):
     """
     if not OFF:
         return 0.
-    return (D[0] - S[0])*OFFSIG**2/(OFFSIG**2 + sg[0]**2)
+    o = (D[0] - S[0])*OFFSIG**2/(OFFSIG**2 + sg[0]**2)
+    if OFFFAINT:
+        faint = D[0] < 5e3
+        odd = jnp.broadcast_to(jnp.asarray(rows % 2 == 1)[:, None], o.shape)
+        mo = jnp.sum(jnp.where(faint & odd, o, 0.))/jnp.maximum(jnp.sum(faint & odd), 1)
+        me = jnp.sum(jnp.where(faint & ~odd, o, 0.))/jnp.maximum(jnp.sum(faint & ~odd), 1)
+        o = jnp.where(faint, o, jnp.where(odd, mo, me))
+    return o
 
 
 def misfit(D, S, sg):
@@ -328,6 +343,13 @@ for k in TRAIN:
     n += NR*NC
 IKQ = (n, n + NR*NC)                     # arriving fraction of every pixel
 n += NR*NC
+IFG = (n, n + len(TRAIN))                # first-group factor of every visit (percent)
+n += len(TRAIN) if FG else 0
+
+
+def h_of(x, h, i):
+    """Shared parameters with the first-group factor of training visit i."""
+    return h.at[8].add(x[IFG[0] + i]) if FG else h
 x0 = np.zeros(n)
 x0[:NH] = H0
 x0[NH:NH + NR*NC] = WQ0.ravel()
@@ -343,9 +365,9 @@ WQ0j = jnp.asarray(WQ0)
 def loss(x):
     h, wq = x[:NH], x[NH:NH + NR*NC].reshape(NR, NC)
     kq = x[slice(*IKQ)].reshape(NR, NC)*(0. if ONEKEEP else 1.)
-    tot = 0.
-    for k in TRAIN:
-        S = predict(jnp.exp(x[slice(*idx[k])].reshape(NR, NC)), Pj[k], h, wq, kq, 0.,
+    tot = 0.5*jnp.sum(x[IFG[0]:IFG[0] + len(TRAIN)]**2) if FG else 0.
+    for i, k in enumerate(TRAIN):
+        S = predict(jnp.exp(x[slice(*idx[k])].reshape(NR, NC)), Pj[k], h_of(x, h, i), wq, kq, 0.,
                     Dj[k].shape[0])
         off = fit_offset(Dj[k], S, SGj[k])
         S = S + off
@@ -401,8 +423,21 @@ log(f'{"pixel space (flat)" if FLAT else "sub-pixel profile"}; capacitance '
     f'{"kept" if NOIPC else "removed"}; {NSUB} steps per group; {n} parameters, {NH} shared; '
     f'start loss {float(loss(jnp.asarray(x0))):.0f}')
 if FROM:
-    xf = np.load(OUT/f'subpix_{FROM}.npz')['x']
-    x0 = np.r_[xf, np.zeros(n - len(xf))]          # earlier runs have no arriving fractions
+    zf = np.load(OUT/f'subpix_{FROM}.npz')
+    xf, tf = zf['x'], [str(k) for k in zf['train']]
+    x0 = x0.copy()                                 # copied by name; new visits keep their start
+    x0[:NH + NR*NC] = xf[:NH + NR*NC]
+    for i, k in enumerate(tf):
+        if k in idx:
+            a = NH + NR*NC*(1 + i)
+            x0[slice(*idx[k])] = xf[a:a + NR*NC]
+    a = NH + NR*NC*(1 + len(tf))
+    if len(xf) >= a + NR*NC:                       # earlier runs may have no arriving fractions
+        x0[slice(*IKQ)] = xf[a:a + NR*NC]
+    if FG and 'fg' in zf.files and len(zf['fg']) == len(tf):
+        for i, k in enumerate(tf):
+            if k in TRAIN:
+                x0[IFG[0] + TRAIN.index(k)] = zf['fg'][i]
     log(f'starting from the parameters of {FROM}: loss {float(loss(jnp.asarray(x0))):.0f}')
 x = x0
 if MAXIT > 0:
@@ -429,8 +464,9 @@ i15 = list(rows).index(15)
 log('arriving fraction of the pixels of row 15 that show a plateau in training, by column: '
     + ' '.join(f'{c}:{v:.2f}' for c, v, f in zip(cols, kp[i15], flat_top[i15]) if f))
 OFFS, pred = {}, {}
-for k in TRAIN:
-    S0 = predict(jnp.exp(jnp.asarray(x[slice(*idx[k])].reshape(NR, NC))), Pj[k], jnp.asarray(h),
+for i, k in enumerate(TRAIN):
+    S0 = predict(jnp.exp(jnp.asarray(x[slice(*idx[k])].reshape(NR, NC))), Pj[k],
+                 h_of(jnp.asarray(x), jnp.asarray(h), i),
                  jnp.asarray(wq), kqj, 0., REC[k].shape[0])
     OFFS[k] = np.asarray(fit_offset(Dj[k], S0, SGj[k]))*np.ones((NR, NC))
     pred[k] = classes(REC[k], DAT[k], np.asarray(S0) + OFFS[k])
@@ -452,13 +488,14 @@ MTj, wqj = jnp.asarray(MT), jnp.asarray(wq)
 
 def loss_test(v):
     wt = jnp.where(MTj, v[NR*NC:2*NR*NC].reshape(NR, NC), wqj)
-    S = predict(jnp.exp(v[:NR*NC].reshape(NR, NC)), Pj[TEST], hj, wt, kqj, 0., ngT)
+    hT = hj.at[8].add(v[2*NR*NC]) if FG else hj
+    S = predict(jnp.exp(v[:NR*NC].reshape(NR, NC)), Pj[TEST], hT, wt, kqj, 0., ngT)
     off = fit_offset(Dj[TEST], S, SGj[TEST])
     S = S + off
     return misfit(Dj[TEST], S, SGj[TEST]) + (0.5*jnp.sum((off/OFFSIG)**2) if OFF else 0.)
 
 
-v0 = np.r_[np.log(np.maximum(LIN[TEST][0], 5.)).ravel(), wq_start.ravel()]
+v0 = np.r_[np.log(np.maximum(LIN[TEST][0], 5.)).ravel(), wq_start.ravel(), np.zeros(int(FG))]
 if NPRE:
     wsj = jnp.asarray(wq_start)
 
@@ -476,7 +513,13 @@ else:
     vT, nitT = rl.x, rl.nit
 lamT = np.exp(vT[:NR*NC].reshape(NR, NC))
 wqT = np.where(MT, vT[NR*NC:2*NR*NC].reshape(NR, NC), wq)
-ST = np.asarray(predict(jnp.asarray(lamT), Pj[TEST], hj, jnp.asarray(wqT), kqj, 0., ngT))
+fgT = float(vT[2*NR*NC]) if FG else 0.
+ST = np.asarray(predict(jnp.asarray(lamT), Pj[TEST], hj.at[8].add(fgT), jnp.asarray(wqT), kqj, 0.,
+                        ngT))
+FGS = x[IFG[0]:IFG[0] + len(TRAIN)] if FG else np.zeros(len(TRAIN))
+if FG:
+    log('first-group factor per visit: ' + ' '.join(
+        f'{k} {1 + 0.01*(h[8] + g):.4f}' for k, g in zip(TRAIN + [TEST], list(FGS) + [fgT])))
 offT = np.asarray(fit_offset(DAT[TEST], ST, np.asarray(SGj[TEST])))*np.ones((NR, NC))
 ST = ST + offT
 log(f'{int(MT.sum())} pixels of {TEST} show a plateau; their walls are fitted with the light')
@@ -521,5 +564,5 @@ if OFF:
 np.savez(OUT/f'subpix_{TAG}.npz', x=x, h=h, wq=wq, kq=kq, rows=rows, cols=cols, train=TRAIN,
          test_model=ST, test_linear=LIN[TEST], test_recorded=REC[TEST], test_light=lamT,
          test_profile=PROF[TEST], test_wq=wqT, test_off=offT,
-         offsets=np.array([OFFS[k] for k in TRAIN]))
+         offsets=np.array([OFFS[k] for k in TRAIN]), fg=FGS, test_fg=fgT)
 log(f'done in {time.time() - t0:.0f} s')
