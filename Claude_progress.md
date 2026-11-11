@@ -1812,3 +1812,10 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 - [x] Warm-start bug fixed (WASP-39 light map dropped). Per-pixel sharing amount (spA): loss 230k, WASP-39 16.6, core residual 24 DN, rough depth scatter 146 ppm vs lamp sum 166 (both halves better). Amounts traded against global amplitude (row 15 ~3.7). Up/down reach adds nothing. Self-consistent (scC, fair start) still worse.
 - [x] Half-visit test of per-pixel sharing factors: agree r 0.50-0.65 (partly real); WASP-39 truly held out: loss 26-32, rough depth scatter 210-252 ppm vs lamp sum 166 (no gain without WASP-39's own ramps).
 - [x] All 12 other visits, WASP-39 fully held out (from wall_dp): per-pixel sharing improves WASP-39 (40.0 to 28.3, depths 357 to 262 ppm) but not to the lamp sum (166). Overshoots late dimming where row 14 fills.
+
+## 2026-11-10: moving boundaries and the post-fill law (architect pass)
+
+- [x] Early WASP-39 misfit is post-fill error leaking through the free light (absolute-error fit pins one group); light from groups 1-2 (`pre2`): 5-20 kDN miss 162 -> 31 DN.
+- [x] Moving pixel boundaries in physical space (pixel_subpix.py): light-free test gets the 60/40 split (rows 14/16 +940/+479 against +889/+514 measured); pixel-space law gives about 650/650.
+- [x] Wall is a fixed recorded level (clamped node); capacitance removal creates a false 100-150 DN decline. Fixed per-pixel bias offset 9-18 DN in two families of visits (superbias mismatch).
+- [x] Per-pixel passed-on fraction (keep2 vs one2): next to full 696 -> 544 DN held out; fitted fractions r 0.97 with census but 0.09 low. More iterations don't fix held-out misfit. Census over 18 visits: fraction is a pixel property (r 0.89). TOI-4010 has two adjacent full pixels: the training set for the hop law. Next steps in cloude_brainstorming.md.

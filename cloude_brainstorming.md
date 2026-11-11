@@ -726,6 +726,192 @@ Code: `pixel_wall.py all12 9000 wall_dp dpow rowamt sp`; logs `validation/runs/p
 
 ---
 
+## Moving boundaries in physical space, and what happens after a pixel fills (10 November, architect pass)
+
+Code: `validation/prism_multi/pixel_subpix.py <tag> <maxiter> [flat] [from<tag>] [pre<N>] [onekeep]` (model, fit, held-out test) and `pixel_subpix_plot.py` (counts against group). Logs `validation/runs/prism_multi/pixel/subpix_{sub1,flat1,sub1pre,keep2,one2}.log`; median ramps of the 13 visits in `medians.npz` (rows 8-23, columns 16-335, 200 integrations each). Numbers marked "scratch" come from one-off scripts that are not in the repo; they are checks, not validated results. This is a basic version: nothing here has been scored against SOSS yet.
+
+**The question.** The held-out WASP-39 fit misses at low counts and in groups 1-2 (row 16 in the figure of 10 November). Did the fit fail to converge, or is a piece of physics missing?
+
+**Short answer.** Neither convergence nor one missing piece. Four things, in order of size:
+
+1. **Errors made after the fill were leaking into groups 1-2.** Each held-out pixel has one free number, its light. With an absolute-error fit that number settles so that the model passes exactly through one group (group 4 in most panels). If the model is wrong after the fill, the fit pays for it at groups 1-3. Fitting the light on groups 1-2 only removes the early misfit (table below).
+2. **Before the fill, sharing follows where the light sits inside the pixel**, which no law written in whole pixels can know. A model with pixel boundaries that move in physical space reproduces it with three shared numbers.
+3. **After the fill, the model is wrong in three ways**: the fraction a full pixel passes on is a property of that pixel; charge hops through full neighbours and loses some at each one; and the wall is a level of the recorded signal, which the present treatment of the capacitance breaks.
+4. **Every pixel carries a fixed offset of 9-18 DN** from the bias, the same in all groups. It is 1-2% for the faint pixels and is the floor of their misfit.
+
+### 1. Why groups 1-2 looked bad
+
+Picture a pixel whose light is the only free number. A least-absolute-error fit of one number to five points lands on one of the points. In WASP-39 the points after the fill carry errors of hundreds of DN, so the fit trades them against the early groups.
+
+Test: fit the light on groups 1-2 only (`pre2`), freeze it, and predict groups 3-5. Held-out WASP-39, same shared parameters (`sub1`):
+
+| Held-out WASP-39, median miss (DN) | light from all 5 groups | light from groups 1-2 | old static map `all12`, light from all 5 groups |
+|---|---|---|---|
+| Quiet, 1-5 kDN | 5 | 12 | 15 |
+| Own counts 5-20 kDN | 162 | 31 | 150 |
+| 20-40 kDN | 118 | 26 | - (0.26%) |
+| 40-53 kDN | 2 | 14 | - (0.05%) |
+| Below 40 kDN, next to a full pixel | 351 | 765 | 254 |
+| Own counts above 53 kDN | 210 | 220 | 125 |
+
+The early misfit goes (162 to 31 DN) and the late misfit shows at its true size (351 to 765 DN). Caveat: one number fitted to two points flatters the first rows of this table; the light-free test in section 2 is the fair one.
+
+Counts gained in each group, model minus data (DN), median over columns 90-125; `sub1` parameters, light from groups 1-2:
+
+| Row | group 1 | 2 | 3 | 4 | 5 | data, kDN per group |
+|---|---|---|---|---|---|---|
+| 13 | +13 | -15 | -25 | -147 | -189 | 1.40 1.44 1.52 1.93 4.30 |
+| 14 | -21 | +12 | +443 | +158 | -377 | 10.30 11.19 14.20 19.48 11.31 |
+| 15 | +63 | -41 | -227 | +235 | +244 | 26.66 25.03 14.81 -0.23 -0.15 |
+| 16 | +23 | -27 | -66 | -710 | -628 | 3.22 3.72 6.35 13.33 14.18 |
+| 17 | +5 | -6 | +16 | +30 | -14 | 0.83 0.84 0.89 1.01 1.12 |
+| All rows | +104 | -91 | -39 | -956 | -1779 | about 43 |
+
+Reading: groups 1-3 hold to 0.1-0.25% of the column sum. In group 3, where row 15 fills, too much goes to row 14 (+443). In groups 4-5 too little reaches rows 16 and 13 and the column loses 1-1.8 kDN too much.
+
+### 2. Before the fill: boundaries that move
+
+**Intuition.** A pixel collects the light that lands between its two boundaries. As it stores charge its collecting region shrinks, so each boundary moves towards it and the neighbour collects the strip that changed hands. The charge that moves is the light in that strip. A strip on the side of the trace centre holds more light than a strip on the far side, so the fuller pixel gives more to its brighter neighbour. That is what the data show (60/40 towards row 14 in every visit), and it is the opposite of what a law driven by the contrast in counts predicts.
+
+**Equations.** For rows i and i+1 of a column, with stored charge Q:
+
+- boundary: y = i + 1/2 + s(Q[i+1]) - s(Q[i])
+- shift: s(Q) = a Q/65 kDN + b (-ln(1 - rho u) - rho u), u = Q/W (W the full well)
+- collection: dQ[i]/dt = light between the two boundaries of pixel i, from a continuous profile
+
+The profile per visit and column is a Gaussian core plus exponential wings fitted to the first group (core width 0.42-0.45 pixels, centres 14.78-14.92). It only supplies the light in the strips; the rate of every pixel stays free. Fitted on 12 visits: a 0.061, b 0.20, rho 0.71, so a boundary has moved 0.05 pixels at half well and 0.17 at the wall.
+
+**Light-free test** (no fitted light involved): change of the counts gained from group 1 to group 2 in held-out WASP-39, DN, median over columns 90-125. Row 15 is below 53 kDN at group 2 in all 36 columns.
+
+| Row | data | moving boundaries (`sub1`) | same law in pixel space (`flat1`) | old static map (`all12`) |
+|---|---|---|---|---|
+| 13 | +53 | +26 | +57 | +55 |
+| 14 | +889 | +940 | +654 | +682 |
+| 15 | -1124 | -1376 | -1235 | -1088 |
+| 16 | +514 | +479 | +657 | +700 |
+| 17 | +16 | +4 | +6 | +20 |
+
+Both pixel-space models give the two neighbours about the same (650-700 each). The moving boundary gets the split (940/479 against 889/514). It takes too much from row 15 (-1376 against -1124).
+
+**Training loss does not show this.** `flat1` has the lower training loss (290k against 296k) because per-pixel freedom absorbs the asymmetry in visits it has seen. Only the held-out, light-free test separates the two.
+
+### 3. After the fill: what the data say
+
+Census of full pixels, receivers below 53 kDN, capacitance removed, lamp curve (scratch). Median ramps of 18 visits: the 13 above plus TOI-4010 (three visits), WASP-103 and WASP-19 visit 2 (`medians_extra.npz`, built for this check). 236 records with one full pixel in 13 visits, on rows 13, 14, 15 and 17; 8 records with two adjacent full pixels.
+
+- **A full pixel passes on 0.61-0.85 of its light** (median 0.80), split evenly up and down; 1-2% lands two rows away.
+- **The fraction belongs to the pixel, not the column.** Same pixel in two visits: 116 pairs, correlation +0.89, median difference 0.036 (row 14 alone, TOI-4010 and TOI-4010b: +0.97, 0.023). Same column but a different row (WASP-39 row 15 against TOI-4010 row 14 or TOI-4010c row 13): correlation +0.13 to +0.53. Columns 113-115 of row 15 pass on 0.58-0.61 in both WASP-6 and WASP-39; columns 97-110 pass on 0.82-0.94. Pixels with a low fraction come in runs of 2-5 columns, so neighbouring pixels are related.
+- **The fraction does not change with time at full well.** Same pixel, next full group: change +0.001 (TOI-4010b, n 12).
+- **Visit offsets of up to 0.08 remain** (TRAPPIST-1 and PH2 below WASP-6 by 0.07; WASP-39 equal to WASP-6). Cause unknown.
+- **Lead on sideways spill.** Arrival is 0.69, 0.75 and 0.82 with 0, 1 and 2 full pixels beside the full one in the same row (n 5, 18, 77); within one column across visits, +0.036 per full sideways neighbour (r +0.36). A full pixel next door sends charge back into this column, or blocks charge that would otherwise leave sideways.
+
+**Hop picture.** A full pixel re-emits what it cannot hold, half up and half down, and loses a fraction each time. Charge that lands on a full neighbour is re-emitted with that neighbour's loss. For two adjacent full pixels, with fractions k_a, k_b and light shares f_a, f_b = 1 - f_a, the charge each re-emits (x_a, x_b) satisfies x_a = f_a + (k_b/2) x_b and x_b = f_b + (k_a/2) x_a; what reaches the outer neighbours is (k_a/2) x_a and (k_b/2) x_b.
+
+Test on the 8 records, with k of each pixel from another visit (no free number):
+
+| Picture | rms miss per side | total arriving, model - data |
+|---|---|---|
+| Hops through full neighbours | 0.078 | +0.07 |
+| One pass, no return | 0.096 | +0.13 |
+| Walls: nothing crosses a full pixel | 0.170 | +0.21 |
+
+Measured totals 0.55-0.66 (one outlier at 0.26). Hops are best, but still predict 0.07 too much. So something more is lost when two pixels are full. This amends the earlier rule "no bouncing between full pixels" (30 October). Eight records in three visits; a lead, not a result.
+
+**TOI-4010 is the training set for this regime.** Its three visits have two adjacent full pixels by the last group in 18-33 of columns 90-125 (rows 13-14 or 14-15), against none in the 12 training visits. It has never been in the per-pixel training.
+
+**The wall is a level of the recorded signal.** WASP-39 row 15, counts gained per group, median over columns 90-125:
+
+| | group 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Recorded | 24912 | 20310 | 10178 | +9 | +5 |
+| Capacitance removed | 25112 | 20462 | 10186 | -144 | -99 |
+| Rows 14 + 16, recorded | 13491 | 14092 | 18484 | 27170 | 18325 |
+
+The recorded level of a full pixel stays flat while its neighbours gain 27 kDN. A linear capacitance would have added 158 DN. Removing the capacitance from the data therefore creates a decline that isn't there, and the model, which holds a full pixel flat, is charged 150-250 DN for it. Across visits the plateau of a pixel repeats to 5 DN (same star) and 17 DN (different stars), does not depend on brightness, and is not one raw level (plateau plus superbias scatters more than the plateau alone), so it is not the converter's ceiling. Physical reading: a full pixel's node is clamped, and a clamped node does not follow its neighbours.
+
+### 4. The fixed offset of every pixel
+
+In columns with almost no light the recorded counts are not zero at group 1 and do not change afterwards: TRAPPIST-1 visit 1, rows 11-19: +9, -8, +11, -8, +11, +2, +8, -2, +7 DN in every group (scratch). The pattern per pixel:
+
+- scatter 9-18 DN per pixel (robust), odd rows above even rows by 8-14 DN in most visits;
+- repeats between visits in two families: TRAPPIST-1 (4 visits), TOI-3714, TOI-3984, Kepler-51 and LP 791-18 correlate at 0.68-0.97; HATS-72, PH2, WASP-6 and WASP-19 at 0.94-0.97; across families 0.0-0.47; WASP-39 sits between (0.53-0.79);
+- in the second family it follows the difference between two superbias reference files (0299 minus 0476: r 0.74-0.79, slope 0.89-0.94). So it is a mismatch between the bias of the day and the reference.
+
+The model starts every pixel at zero and uses a noise scale of 3 DN, so this is a misfit of 3-6 noise units on every value before any physics. It is the floor of the "quiet" class (12-15 DN held out). It is negligible for the core in relative terms.
+
+Separately, the column sum of group 1 is low against group 2 by 1.05-1.20% in the four visits of the second family and by 0.1-0.6% in the others (WASP-39 0.66%), in proportion to the light, so it is not this offset. The model has one shared first-group factor (0.9982). Cause unknown.
+
+### 5. Basic version of the post-fill change
+
+**Change.** The fraction a full pixel passes on becomes a number per pixel: `keep = sigmoid(h[4] + kq)`, with a robust prior pulling `kq` to 0, so pixels never seen full keep the shared value. Six cascade passes, so charge that lands on a full neighbour is re-emitted (the hop picture). Run `keep2`, with the control `one2` (one shared fraction, `onekeep`). Both start from `sub1`, train 2500 iterations (stopped at the limit, not converged, about 630 s each) and fit the held-out light on groups 1-2.
+
+| Median miss (DN) | `sub1pre` (800 it., shared) | `one2` (shared) | `keep2` (per pixel) |
+|---|---|---|---|
+| Training loss | 296k | 246k | 213k |
+| Training: next to a full pixel | 116 | 133 | 130 |
+| Training: own above 53 kDN | 98 | 88 | 74 |
+| Held out: quiet 1-5 kDN | 12 | 12 | 11 |
+| Held out: 5-20 kDN | 31 | 34 | 42 |
+| Held out: next to a full pixel | 765 | 696 | 544 |
+| Held out: own above 53 kDN | 220 | 212 | 223 |
+
+Column sum, counts gained, model minus data (DN), groups 4 / 5, held-out WASP-39:
+
+| Columns | `sub1pre` | `one2` | `keep2` |
+|---|---|---|---|
+| All | -956 / -1779 | -811 / -1103 | -860 / -1142 |
+| 20 whose row 15 fills in training | | -1639 / -1307 | -1300 / -681 |
+| The other 16 | | -57 / -282 | -380 / -1391 |
+
+**Reading.**
+
+- **Convergence is not the problem.** Three times the iterations lowered the training loss by 17% (296k to 246k) and moved the held-out misses by 10% (765 to 696 DN). The misfit is in the model.
+- **The per-pixel fraction helps where a pixel has been seen full** (next to a full pixel 696 to 544 DN; column loss at group 5 -1307 to -681 in those 20 columns). In the other columns group 5 gets worse (-282 to -1391). That is the regime of two full pixels, which no training visit has, so the shared value there is a guess either way.
+- **The fitted fractions follow the census** (row 15, columns 96-115: r +0.97) **but sit 0.09 lower** (fit 0.48-0.89 against 0.58-0.94 measured). The fit is using the fraction to absorb something else, most likely the false decline of full pixels (section 3: 150-250 DN per group charged to every full pixel). Fix the wall first (step 1), then fit the fraction again.
+- **Two misses stay the same in every run.** Group 3, where row 15 fills: +437 to +443 DN too much to row 14. Groups 4-5: row 16 short by 540-1080 DN. Neither depends on the fraction. The first is the boundary law near full well (the shift at the wall, 0.15-0.17 pixels, is the least constrained part of s(Q)). The second is the hop regime.
+
+### 6. Which regime each target needs
+
+TRAPPIST-1 in five groups never has two full pixels in one column. Its brightest pixels reach the plateau in groups 4-5 (6 pixels at group 4, about 20 at group 5; row 15 at 51.5 kDN median in columns 90-125). WASP-39 groups 1-3 are the same regime at twice the rate (row 15 at 24.9, 45.1, 55.2 kDN; no column with two full pixels before group 4). WASP-39 groups 4-5 (11 and 29 of 36 columns with two full pixels) are a harder regime that no training visit reaches.
+
+So the pre-fill law plus the first arrivals after one fill cover TRAPPIST-1 and WASP-39 up to group 3. WASP-39 with all five groups also needs the hop law. Both are still required; this only orders the work.
+
+**What the transit does to each pixel** (WASP-39, median ramps in transit minus out of transit, recorded counts, so the fixed offsets cancel; columns 90-125; scratch). This is the response a model must reproduce, before any light-curve fit:
+
+| Counts gained, in - out, % | group 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Row 13 | -2.49 | -2.45 | -3.07 | -4.45 | -11.06 |
+| Row 14 | -2.36 | -2.54 | -4.29 | -1.05 | +948 DN |
+| Row 15 | -2.04 | -1.42 | +7.59 | full | full |
+| Row 16 | -2.28 | -2.78 | -7.06 | -2.43 | -2.39 |
+| Column sum | -2.18 | -1.94 | -1.82 | -1.42 | -0.98 |
+| Scatter of the column sum over 36 columns | 0.04 | 0.06 | 0.45 | 0.84 | 1.26 |
+
+The faint rows give the plain depth (about -2.3 to -2.5%, rows 12, 17, 18 included). Row 15 gains more in transit at group 3 because it fills later. The column sum responds less and less after the fill. Its response varies from column to column after the fill: that is the factor pattern seen in the light curves.
+
+### 7. Recommended next steps
+
+Ordered by value for the cost. Each is written so that it can be run without further design.
+
+| # | Step | Question it answers | Pass / fail | Cost |
+|---|---|---|---|---|
+| 1 | Forward model in recorded counts: state = stored charge; signal = inverse lamp curve of the charge; capacitance applied to the signals of pixels that are not full; a full pixel reads its own plateau; add the fixed offset; compare with recorded counts | Does the 150-250 DN misfit of full pixels and the 12-15 DN floor of faint pixels go? | Full pixels within 30 DN; quiet class below 5 DN held out | 1 day |
+| 2 | Offsets: per-pixel intercepts from Kepler-51 (17 groups) for its family; superbias difference plus residual for the other; WASP-39 from its unlit pixels and row parity | Is the offset predictable for the core pixels? | Residual scatter below 5 DN in unlit pixels of a visit not used | 2-3 hours |
+| 3 | Light of held-out visits from pre-fill groups only (done here as `pre<N>`), and report the light-free table as the headline | Keeps post-fill errors out of the light | Already passes: 31 DN at 5-20 kDN | done |
+| 4 | Hop law with a per-pixel passed-on fraction (basic version here), trained on the 12 visits plus TOI-4010 (three visits: two adjacent full pixels in 18-33 columns). Rows 8-23 of `medians_extra.npz` match `medians.npz`; add the visits to `TRAIN` and a source for their arrays | Does the WASP-39 group 4-5 column loss (-0.8 to -1.4 kDN) close? Do fitted fractions match the census without the 0.09 offset once step 1 is in? | "All rows" within 200 DN in groups 4-5 in all columns; fitted against census fraction: offset below 0.03 | half a day; one fit of about 15 min |
+| 5 | Transit response test, no light-curve fit: run the model on WASP-39 with the out-of-transit light and with that light times (1 - d), d about 2.3% from the faint rows; compare the change per pixel and group with the in - out table of section 6 | Does the model carry the depth through the fill? It is the cheapest proxy for the SOSS test | Column sum response within 0.1% of the measured -2.18 ... -0.98% and its column scatter matched in groups 3-5 | 1 hour |
+| 5b | Score on SOSS with groups 1-3 only, then with all five (`pixel_eval.py` adapted: Jacobian of the model with respect to the light) | Does the model beat the lamp sum (166 ppm scatter) with no factor? | Below 166 ppm with 3 groups; factor pattern at 1 | half a day |
+| 6 | One profile of the light per column shared by all visits (width, wings), centre per visit | Removes 36 x 6 numbers per visit taken from the first group | Light-free table unchanged or better | half a day |
+| 7 | First-group deficit by family: read exposure headers (date, superbias used, read pattern) for the 13 visits | Why is group 1 low by 1.1% in four visits? | A header difference that lines up with the two families | 1 hour once raw files are on disk |
+| 8 | Sideways spill: do the neighbours in the next columns gain when a pixel fills? Use the census records with 0 or 1 full sideways neighbour (arrival 0.69-0.75 against 0.82 with 2) and columns next to the low-fraction columns 113-116 | Is the "lost" 15-40% going sideways? | Gain in next columns that matches the loss | 2 hours |
+| 9 | Boundary law near full well: let the shift at the wall be free per row pair, or add a term that grows as u approaches 1 | Removes the +440 DN to row 14 at group 3 | Group 3 row 14 within 100 DN held out | half a day |
+
+Order: 1 and 2 together (they change what the model is compared with), then 4 with TOI-4010, then 5, then 5b. 6-9 when 5 shows where the remaining response error is.
+
+Risks. The per-pixel passed-on fraction can only be learned for pixels that fill in some visit; elsewhere the shared value applies (0.80, scatter 0.10). Low fractions come in runs of columns, so a smooth prior along the row may predict unseen pixels better than the shared value. The hop law rests on 8 records. The profile is taken from the first group of each visit, which is already 0.4-1% non-linear at the core.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

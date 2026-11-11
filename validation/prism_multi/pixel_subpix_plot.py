@@ -44,7 +44,8 @@ print('median |model - data| in DN over columns 90-125, by row and group (new | 
 for r in ROWS:
     i = list(rows).index(r)
     a, b = np.median(np.abs(Sn - Dn)[:, i], axis=1), np.median(np.abs(So - Do)[:, i], axis=1)
-    print(f'  row {r}: ' + ' '.join(f'{v:5.0f}' for v in a) + '  | ' + ' '.join(f'{v:5.0f}' for v in b))
+    print(f'  row {r}: ' + ' '.join(f'{v:5.0f}' for v in a) + '  | '
+          + ' '.join(f'{v:5.0f}' for v in b))
 fig, ax = plt.subplots(2*len(COLS), len(ROWS), figsize=(13, 4.6*len(COLS)), sharex=True,
                        gridspec_kw=dict(height_ratios=[2.2, 1]*len(COLS), hspace=0.32, wspace=0.42))
 for m, col in enumerate(COLS):

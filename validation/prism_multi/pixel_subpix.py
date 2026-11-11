@@ -6,22 +6,29 @@ and the neighbour collects the light in the strip that changed hands. The charge
 light in that strip, so it depends on where the light sits inside the pixel, not only on the
 counts of the two pixels. A pixel at full well still collects, and passes on what it cannot
 hold: part lands on the pixels above and below (with a faint tail further out), the rest is
-lost. Pixels that are full pass on what they receive.
+lost. Pixels that are full pass on what they receive, with the same loss again. The fraction a
+full pixel passes on is a property of that pixel (the same columns lose more in every visit).
 
 Model, one column at a time, rows along y:
   boundary between rows i and i+1:  y = i + 1/2 + s(Q[i+1]) - s(Q[i])
   s(Q) = a Q/WREF + b (-ln(1 - rho u) - rho u),  u = Q/W       (pixels; W = full well)
   dQ[i]/dt = light between the boundaries of pixel i, from a continuous profile of the light
-  Q > W: the excess moves along the column with weights w(d), `keep` of it arrives
+  Q > W: the excess moves along the column with weights w(d), keep[i] of it arrives
 The profile of the light across rows is a Gaussian core plus two-sided exponential wings, fitted
 per visit and column to the rates of the first group; it only supplies the light in the strips
 that change hands, the rate of every pixel stays free. Recorded counts have the inter-pixel
 capacitance removed (fixed values) and go through the lamp curve (fixed); there is no free
 curve, no map of onsets and no map of amounts of sharing.
 
-  python prism_multi/pixel_subpix.py <tag> <maxiter> [flat] [noipc] [nsubN]   (from validation/)
-    flat    the light at a boundary is the mean of the two pixels (pixel space, for comparison)
-    noipc   keep the inter-pixel capacitance in the data
+  python prism_multi/pixel_subpix.py <tag> <maxiter> [flat] [noipc] [nsubN] [from<tag>] [preN]
+      [onekeep]
+    (from validation/)
+    flat       the light at a boundary is the mean of the two pixels (pixel space, for comparison)
+    noipc      keep the inter-pixel capacitance in the data
+    from<tag>  start from the parameters of an earlier run; with <maxiter> 0, no training
+    preN       held-out visit: the light is fitted on the first N groups only (before any pixel
+               fills), then the walls with the light frozen; later groups are then predictions
+    onekeep    one arriving fraction for all pixels (as in the first version)
 Reads runs/prism_multi/pixel/medians.npz (median ramps of 13 visits). Trains on 12 visits and
 tests on WASP-39 out of transit with only the light fitted (and the wall of the pixels
 that reach it in that visit). Writes
@@ -42,14 +49,20 @@ jax.config.update('jax_enable_x64', True)
 sys.path.insert(0, 'prism_multi')
 import prism_colsum_lc as C  # noqa: E402
 
-TAG, MAXIT = sys.argv[1], int(sys.argv[2])
-FLAT, NOIPC = 'flat' in sys.argv[3:], 'noipc' in sys.argv[3:]
-NSUB = int([a[4:] for a in sys.argv[3:] if a.startswith('nsub')][0]) if any(
-    a.startswith('nsub') for a in sys.argv[3:]) else 6
+TAG, MAXIT, ARGS = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+
+
+def option(name, default, cast=int):
+    found = [a[len(name):] for a in ARGS if a.startswith(name)]
+    return cast(found[0]) if found else default
+
+
+FLAT, NOIPC, ONEKEEP = 'flat' in ARGS, 'noipc' in ARGS, 'onekeep' in ARGS
+NSUB, FROM, NPRE = option('nsub', 6), option('from', None, str), option('pre', 0)
 OUT = Path('runs/prism_multi/pixel')
 C0, C1 = 90, 126
 AV, AH = 0.0058, 0.0068          # inter-pixel capacitance per vertical and horizontal neighbour
-SIG, DW, NCAS, RK, WREF = 3., 100., 3, 5, 6.5e4
+SIG, DW, NCAS, RK, WREF = 3., 100., 6, 5, 6.5e4
 TRAIN = ['trappist1a', 'trappist1b', 'trappist1c', 'trappist1d', 'hats72', 'toi3714', 'toi3984',
          'kepler51', 'lp791', 'ph2a', 'wasp6', 'wasp19a']
 TEST = 'wasp39'
@@ -180,7 +193,7 @@ def shift_of(Q, W, h):
     return a*Q/WREF + b*(-jnp.log1p(-rho*u) - rho*u)
 
 
-def model(lam, P, h, wq, ng):
+def model(lam, P, h, wq, kq, ng):
     """Stored charge at the end of every group.
 
     Parameters
@@ -194,6 +207,8 @@ def model(lam, P, h, wq, ng):
         two rows away and of the tail; length of the tail; first-group time offset.
     wq : array
         Offset of the wall of every pixel, kDN.
+    kq : array
+        Offset of the arriving fraction of every pixel (logit), for the charge it passes on.
     ng : int
         Number of groups.
 
@@ -203,10 +218,10 @@ def model(lam, P, h, wq, ng):
         Charge in lamp-linearised DN, (groups, rows, columns).
     """
     W = W0 + 2e3*h[3] + 1e3*wq
-    keep = jax.nn.sigmoid(h[4])
+    keep = jax.nn.sigmoid(h[4] + kq)
     wts = jnp.concatenate([jnp.ones(1), jnp.exp(h[5:6]),
                            jnp.exp(h[6] - jnp.arange(RK - 2)/jnp.exp(h[7]))])
-    wts = 0.5*keep*wts/wts.sum()
+    wts = 0.5*wts/wts.sum()
     A, mu, sg, B, hl, hr = P
     d0 = EDGE[:, None] - mu[None]
     c0, w0 = A*ndtr(d0/sg), cum_wing(d0, B, hl, hr, jnp)
@@ -222,7 +237,7 @@ def model(lam, P, h, wq, ng):
         Q = Q + J*dt
         for _ in range(NCAS):
             E = DW*jax.nn.softplus((Q - W)/DW)
-            Q = Q - E + spread(E, wts)
+            Q = Q - E + spread(keep*E, wts)
         Q = Q - DW*jax.nn.softplus((Q - W)/DW)
         return Q, Q
 
@@ -241,6 +256,8 @@ idx, n = {}, NH + NR*NC
 for k in TRAIN:
     idx[k] = (n, n + NR*NC)
     n += NR*NC
+IKQ = (n, n + NR*NC)                     # arriving fraction of every pixel, last in the vector
+n += NR*NC
 x0 = np.zeros(n)
 x0[:NH] = H0
 x0[NH:NH + NR*NC] = WQ0.ravel()
@@ -253,11 +270,12 @@ WQ0j = jnp.asarray(WQ0)
 
 def loss(x):
     h, wq = x[:NH], x[NH:NH + NR*NC].reshape(NR, NC)
+    kq = x[slice(*IKQ)].reshape(NR, NC)*(0. if ONEKEEP else 1.)
     tot = 0.
     for k in TRAIN:
-        S = model(jnp.exp(x[slice(*idx[k])].reshape(NR, NC)), Pj[k], h, wq, Dj[k].shape[0])
+        S = model(jnp.exp(x[slice(*idx[k])].reshape(NR, NC)), Pj[k], h, wq, kq, Dj[k].shape[0])
         tot = tot + jnp.sum(robust((Dj[k] - S)/SIG))
-    return tot + jnp.sum(robust(wq - WQ0j))
+    return tot + jnp.sum(robust(wq - WQ0j)) + jnp.sum(robust(kq))
 
 
 def run(fun, x, maxiter):
@@ -266,7 +284,8 @@ def run(fun, x, maxiter):
     def f(v):
         a, g = vg(jnp.asarray(v))
         return float(a), np.asarray(g, float)
-    return minimize(f, x, jac=True, method='L-BFGS-B', options=dict(maxiter=maxiter, maxfun=2*maxiter))
+    return minimize(f, x, jac=True, method='L-BFGS-B',
+                    options=dict(maxiter=maxiter, maxfun=2*maxiter))
 
 
 def classes(X, D, S):
@@ -281,7 +300,8 @@ def classes(X, D, S):
                      ('own 5-20 kDN', (X >= 5e3) & (X < 2e4) & ~full),
                      ('own 20-40 kDN', (X >= 2e4) & (X < 4e4) & ~full),
                      ('own 40-53 kDN', (X >= 4e4) & (X < 5.3e4) & ~full),
-                     ('own < 40 kDN, next to > 53', (X < 4e4) & full), ('own > 53 kDN', X >= 5.3e4)):
+                     ('own < 40 kDN, next to > 53', (X < 4e4) & full),
+                     ('own > 53 kDN', X >= 5.3e4)):
         if sel.sum():
             out[lab] = (float(np.median(frac[sel])), float(np.median(miss[sel])), int(sel.sum()))
     return out
@@ -293,10 +313,19 @@ t0 = time.time()
 log(f'{"pixel space (flat)" if FLAT else "sub-pixel profile"}; capacitance '
     f'{"kept" if NOIPC else "removed"}; {NSUB} steps per group; {n} parameters, {NH} shared; '
     f'start loss {float(loss(jnp.asarray(x0))):.0f}')
-res = run(loss, x0, MAXIT)
-x = res.x
+if FROM:
+    xf = np.load(OUT/f'subpix_{FROM}.npz')['x']
+    x0 = np.r_[xf, np.zeros(n - len(xf))]          # earlier runs have no arriving fractions
+    log(f'starting from the parameters of {FROM}: loss {float(loss(jnp.asarray(x0))):.0f}')
+x = x0
+if MAXIT > 0:
+    res = run(loss, x0, MAXIT)
+    x = res.x
+    log(f'fit: loss {res.fun:.0f} after {res.nit} iterations ({res.message}); '
+        f'{time.time() - t0:.0f} s')
 h, wq = x[:NH], x[NH:NH + NR*NC].reshape(NR, NC)
-log(f'fit: loss {res.fun:.0f} after {res.nit} iterations ({res.message}); {time.time() - t0:.0f} s')
+kq = x[slice(*IKQ)].reshape(NR, NC)*(0. if ONEKEEP else 1.)
+kqj = jnp.asarray(kq)
 a_, b_, rho_ = np.exp(h[0]), np.exp(h[1]), 0.999/(1 + np.exp(-h[2]))
 wts = np.r_[1., np.exp(h[5]), np.exp(h[6] - np.arange(RK - 2)/np.exp(h[7]))]
 wts = wts/wts.sum()
@@ -308,8 +337,13 @@ log('  shift (pixels) at 25, 50, 75, 90, 100% of full well: ' + ' '.join(f'{v:.3
 log(f'wall {(W0 + 2e3*h[3])/1e3:.2f} kDN (lamp-linearised); arrives {1/(1 + np.exp(-h[4])):.3f}; '
     f'share by distance 1..{RK}: ' + ' '.join(f'{v:.4f}' for v in wts)
     + f'; first group {1 + 0.01*h[8]:.4f}')
+kp = 1/(1 + np.exp(-(h[4] + kq)))
+i15 = list(rows).index(15)
+log('arriving fraction of the pixels of row 15 that show a plateau in training, by column: '
+    + ' '.join(f'{c}:{v:.2f}' for c, v, f in zip(cols, kp[i15], flat_top[i15]) if f))
 pred = {k: classes(REC[k], LIN[k], model(jnp.exp(jnp.asarray(x[slice(*idx[k])].reshape(NR, NC))),
-                                         Pj[k], jnp.asarray(h), jnp.asarray(wq), REC[k].shape[0]))
+                                         Pj[k], jnp.asarray(h), jnp.asarray(wq), kqj,
+                                         REC[k].shape[0]))
         for k in TRAIN}
 log('training misfit, median |miss| / increment (median |miss| DN, number of values):')
 for lab in LABS:
@@ -329,20 +363,50 @@ MTj, wqj = jnp.asarray(MT), jnp.asarray(wq)
 
 def loss_test(v):
     wt = jnp.where(MTj, v[NR*NC:].reshape(NR, NC), wqj)
-    S = model(jnp.exp(v[:NR*NC].reshape(NR, NC)), Pj[TEST], hj, wt, ngT)
+    S = model(jnp.exp(v[:NR*NC].reshape(NR, NC)), Pj[TEST], hj, wt, kqj, ngT)
     return jnp.sum(robust((Dj[TEST] - S)/SIG))
 
 
-rl = run(loss_test, np.r_[np.log(np.maximum(LIN[TEST][0], 5.)).ravel(), wq_start.ravel()], 3000)
-lamT = np.exp(rl.x[:NR*NC].reshape(NR, NC))
-wqT = np.where(MT, rl.x[NR*NC:].reshape(NR, NC), wq)
-ST = np.asarray(model(jnp.asarray(lamT), Pj[TEST], hj, jnp.asarray(wqT), ngT))
+v0 = np.r_[np.log(np.maximum(LIN[TEST][0], 5.)).ravel(), wq_start.ravel()]
+if NPRE:
+    wsj = jnp.asarray(wq_start)
+
+    def loss_pre(u):
+        S = model(jnp.exp(u.reshape(NR, NC)), Pj[TEST], hj, wsj, kqj, NPRE)
+        return jnp.sum(robust((Dj[TEST][:NPRE] - S)/SIG))
+
+    r1 = run(loss_pre, v0[:NR*NC], 3000)
+    lam_j = jnp.asarray(r1.x)
+    r2 = run(lambda w: loss_test(jnp.concatenate([lam_j, w])), v0[NR*NC:], 3000)
+    vT, nitT = np.r_[r1.x, r2.x], r1.nit
+    log(f'held-out light from the first {NPRE} groups only; walls fitted after, light frozen')
+else:
+    rl = run(loss_test, v0, 3000)
+    vT, nitT = rl.x, rl.nit
+lamT = np.exp(vT[:NR*NC].reshape(NR, NC))
+wqT = np.where(MT, vT[NR*NC:].reshape(NR, NC), wq)
+ST = np.asarray(model(jnp.asarray(lamT), Pj[TEST], hj, jnp.asarray(wqT), kqj, ngT))
 log(f'{int(MT.sum())} pixels of {TEST} show a plateau; their walls are fitted with the light')
-log(f'held-out {TEST}, shared parameters frozen, light fitted ({rl.nit} iterations): '
+log(f'held-out {TEST}, shared parameters frozen, light fitted ({nitT} iterations): '
     'median |miss| / increment')
 for lab, v in classes(REC[TEST], LIN[TEST], ST).items():
     log(f'  {lab:28s}: {100*v[0]:6.2f}% ({v[1]:5.0f} DN, n {v[2]})')
-np.savez(OUT/f'subpix_{TAG}.npz', x=x, h=h, wq=wq, rows=rows, cols=cols, train=TRAIN,
+gain = lambda A: np.diff(np.concatenate([np.zeros((1,) + A.shape[1:]), A]), axis=0)  # noqa: E731
+known = flat_top[i15]                    # columns whose row-15 pixel fills in a training visit
+for lab, sel in (('all columns', np.ones(NC, bool)),
+                 (f'the {int(known.sum())} columns whose row 15 fills in training', known),
+                 ('the other columns', ~known)):
+    log(f'held-out, {lab}: counts gained in each group, model - data (DN), median over columns; '
+        'in brackets the data (kDN)')
+    for r in range(12, 19):
+        i = list(rows).index(r)
+        dd = np.median(gain(LIN[TEST])[:, i][:, sel], 1)
+        dm = np.median((gain(ST)[:, i] - gain(LIN[TEST])[:, i])[:, sel], 1)
+        log(f'  row {r}: ' + ' '.join(f'{v:+6.0f}' for v in dm) + '   ('
+            + ' '.join(f'{v/1e3:.2f}' for v in dd) + ')')
+    tot = np.median((gain(ST) - gain(LIN[TEST])).sum(1)[:, sel], 1)
+    log('  all rows: ' + ' '.join(f'{v:+6.0f}' for v in tot))
+np.savez(OUT/f'subpix_{TAG}.npz', x=x, h=h, wq=wq, kq=kq, rows=rows, cols=cols, train=TRAIN,
          test_model=ST, test_linear=LIN[TEST], test_recorded=REC[TEST], test_light=lamT,
          test_profile=PROF[TEST], test_wq=wqT)
 log(f'done in {time.time() - t0:.0f} s')
