@@ -21,9 +21,10 @@ INK, COL = '#222222', ('#0072B2', '#D55E00', '#009E73')
 LAB = {'subNFO': 'moving boundaries', 'flatNFO': 'pixel space',
        'subGT': 'moving boundaries', 'flatGT': 'pixel space, before',
        'flatS': 'pixel space, second spill', 'flatK': 'pixel space, second kernel',
-       'flatW': 'pixel space, term from the wall'}
+       'flatW': 'pixel space, term from the wall', 'phys_p1': 'physical model as specified'}
 
-R = {t: np.load(OUT/f'subpix_{t}.npz') for t in TAGS}
+R = {t: np.load(OUT/(f'{t}.npz' if t.startswith('phys_') else f'subpix_{t}.npz'))
+     for t in TAGS}
 z = R[TAGS[0]]
 rows, cols, X = z['rows'], z['cols'], z['test_recorded']
 g = np.arange(1, X.shape[0] + 1)
