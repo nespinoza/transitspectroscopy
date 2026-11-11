@@ -986,6 +986,16 @@ Code: `pixel_subpix.py` switches `spill2` (a filling pixel spills A2 exp((Q - W)
 
 ---
 
+## A term that starts at the wall (11 November)
+
+Code: `pixel_subpix.py ... spillw`: from the wall on, the passed-on fraction is k + A2 (1 - exp(-C/L2)), C the charge the pixel has spilled so far, |A2| < 0.3. Run `flatW`, pixel space, same set-up as `flatGT`, 2500 iterations from it. Plot `doc/pixel/compare_flatGT_flatW_w39.png`.
+
+- Fit: k 0.42 right after the fill, rising by +0.30 (at the bound) with a length of 3.0 kDN of spilled charge, to 0.72. Training loss 541k -> 494k (-9%; the second spill and kernel gave -1 to -2%).
+- Held-out WASP-39 per group: next to a full pixel 369 -> 296 DN; full pixels 38 -> 36; column sum groups 4 / 5 -598 / -1021 -> -367 / -431 DN. Row 16 at group 5 short by 1.2 kDN instead of 2.3 (column 100). Worse at 20-40 kDN (141 -> 215 DN): row 14 of column 100 is now 0.7-1.4 kDN high from group 1.
+- A2 sits at its bound: widen it. A newly full pixel passes on less than one that has been full a while; this conflicts with the census (no change over successive full groups, n 12), which measured groups after the first full one, where C is already several kDN.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

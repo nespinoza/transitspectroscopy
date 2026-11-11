@@ -19,7 +19,9 @@ OUT = Path('runs/prism_multi/pixel')
 ROWS = (13, 14, 15, 16, 17)
 INK, COL = '#222222', ('#0072B2', '#D55E00', '#009E73')
 LAB = {'subNFO': 'moving boundaries', 'flatNFO': 'pixel space',
-       'subGT': 'moving boundaries', 'flatGT': 'pixel space'}
+       'subGT': 'moving boundaries', 'flatGT': 'pixel space, before',
+       'flatS': 'pixel space, second spill', 'flatK': 'pixel space, second kernel',
+       'flatW': 'pixel space, term from the wall'}
 
 R = {t: np.load(OUT/f'subpix_{t}.npz') for t in TAGS}
 z = R[TAGS[0]]

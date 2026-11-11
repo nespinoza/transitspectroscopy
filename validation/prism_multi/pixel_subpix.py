@@ -43,6 +43,8 @@ curve, no map of onsets and no map of amounts of sharing.
     toi        add the three TOI-4010 visits to the training (two adjacent full pixels)
     spill2     a filling pixel also spills A2 exp((Q - W)/L2) of its incoming light (capped at
                A2 from the wall on), passed on like the excess; A2, L2 shared
+    spillw     from the wall on, the passed-on fraction changes by A2 (1 - exp(-C/L2)), C the
+               charge the pixel has spilled so far; A2 (|A2| < 0.3) and L2 shared
     kern2      what is passed on lands at distance d with exp(-(d-1)/L1) + B exp(-(d-1)/L2)
 Reads runs/prism_multi/pixel/medians.npz (median ramps of 13 visits). Trains on 12 visits and
 tests on WASP-39 out of transit with only the light fitted (and the wall of the pixels
@@ -76,8 +78,11 @@ FLAT, NOIPC, ONEKEEP = 'flat' in ARGS, 'noipc' in ARGS, 'onekeep' in ARGS
 NOISE, OFF, FWD = 'noise' in ARGS, 'off' in ARGS, 'fwd' in ARGS
 assert NOISE or not OFF, 'off needs noise'
 FG, OFFFAINT, TOIV = 'fg' in ARGS, 'offfaint' in ARGS, 'toi' in ARGS
-SPILL2, KERN2 = 'spill2' in ARGS, 'kern2' in ARGS
+SPILL2, KERN2, SPILLW = 'spill2' in ARGS, 'kern2' in ARGS, 'spillw' in ARGS
+assert not (SPILL2 and SPILLW), 'spill2 and spillw share h[9:11]'
 H2 = np.array([-4., np.log(3000.), np.log(0.4), np.log(0.02), np.log(2.)])   # h[9:14]
+if SPILLW:
+    H2[:2] = 0., np.log(2e4)
 NSUB, FROM, NPRE = option('nsub', 6), option('from', None, str), option('pre', 0)
 OUT = Path('runs/prism_multi/pixel')
 C0, C1 = 90, 126
@@ -266,7 +271,8 @@ def model(lam, P, h, wq, kq, ng):
     d0 = EDGE[:, None] - mu[None]
     c0, w0 = A*ndtr(d0/sg), cum_wing(d0, B, hl, hr, jnp)
 
-    def sub(Q, dt):
+    def sub(carry, dt):
+        Q, Cx = carry
         s = shift_of(Q, W, h)
         x = s[1:] - s[:-1]                     # the boundary moves towards the fuller pixel
         if FLAT:
@@ -280,14 +286,20 @@ def model(lam, P, h, wq, kq, ng):
             Q = Q + J*dt - Jp + spread(keep*Jp, wts)
         else:
             Q = Q + J*dt
+        kp = keep
+        if SPILLW:                             # zero until the pixel fills, then grows with
+            kp = jnp.clip(keep + 0.3*jnp.tanh(h[9])           # the charge spilled since
+                          * (1 - jnp.exp(-Cx/jnp.exp(h[10]))), 0., 1.)
         for _ in range(NCAS):
             E = DW*jax.nn.softplus((Q - W)/DW)
-            Q = Q - E + spread(keep*E, wts)
-        Q = Q - DW*jax.nn.softplus((Q - W)/DW)
-        return Q, Q
+            Q = Q - E + spread(kp*E, wts)
+            Cx = Cx + E
+        E = DW*jax.nn.softplus((Q - W)/DW)
+        return (Q - E, Cx + E), Q - E
 
     dts = (jnp.ones(ng*NSUB)/NSUB).at[:NSUB].mul(1 + 0.01*h[8])
-    return jax.lax.scan(sub, jnp.zeros_like(lam), dts)[1][NSUB - 1::NSUB]
+    Z = jnp.zeros_like(lam)
+    return jax.lax.scan(sub, (Z, Z), dts)[1][NSUB - 1::NSUB]
 
 
 def predict(lam, P, h, wq, kq, off, ng):
@@ -474,6 +486,9 @@ if KERN2:
 else:
     wts = np.r_[1., np.exp(h[5]), np.exp(h[6] - np.arange(RK - 2)/np.exp(h[7]))]
 wts = wts/wts.sum()
+if SPILLW:
+    log(f'from the wall: passed-on fraction changes by {0.3*np.tanh(h[9]):+.4f} with length '
+        f'{np.exp(h[10]):.0f} DN of spilled charge')
 if SPILL2:
     log(f'second spill: A2 {1/(1 + np.exp(-h[9])):.4f} of the incoming light at the wall, '
         f'L2 {np.exp(h[10]):.0f} DN')
