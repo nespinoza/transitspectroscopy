@@ -41,6 +41,9 @@ curve, no map of onsets and no map of amounts of sharing.
     offfaint   offsets free only for faint pixels (group 1 below 5 kDN); brighter pixels take the
                mean of the faint pixels of the same row parity in that visit
     toi        add the three TOI-4010 visits to the training (two adjacent full pixels)
+    spill2     a filling pixel also spills A2 exp((Q - W)/L2) of its incoming light (capped at
+               A2 from the wall on), passed on like the excess; A2, L2 shared
+    kern2      what is passed on lands at distance d with exp(-(d-1)/L1) + B exp(-(d-1)/L2)
 Reads runs/prism_multi/pixel/medians.npz (median ramps of 13 visits). Trains on 12 visits and
 tests on WASP-39 out of transit with only the light fitted (and the wall of the pixels
 that reach it in that visit). Writes
@@ -73,6 +76,8 @@ FLAT, NOIPC, ONEKEEP = 'flat' in ARGS, 'noipc' in ARGS, 'onekeep' in ARGS
 NOISE, OFF, FWD = 'noise' in ARGS, 'off' in ARGS, 'fwd' in ARGS
 assert NOISE or not OFF, 'off needs noise'
 FG, OFFFAINT, TOIV = 'fg' in ARGS, 'offfaint' in ARGS, 'toi' in ARGS
+SPILL2, KERN2 = 'spill2' in ARGS, 'kern2' in ARGS
+H2 = np.array([-4., np.log(3000.), np.log(0.4), np.log(0.02), np.log(2.)])   # h[9:14]
 NSUB, FROM, NPRE = option('nsub', 6), option('from', None, str), option('pre', 0)
 OUT = Path('runs/prism_multi/pixel')
 C0, C1 = 90, 126
@@ -250,8 +255,12 @@ def model(lam, P, h, wq, kq, ng):
     """
     W = W0 + 2e3*h[3] + 1e3*wq
     keep = jax.nn.sigmoid(h[4] + kq)
-    wts = jnp.concatenate([jnp.ones(1), jnp.exp(h[5:6]),
-                           jnp.exp(h[6] - jnp.arange(RK - 2)/jnp.exp(h[7]))])
+    if KERN2:
+        dd = jnp.arange(RK)
+        wts = jnp.exp(-dd/jnp.exp(h[11])) + jnp.exp(h[12])*jnp.exp(-dd/jnp.exp(h[13]))
+    else:
+        wts = jnp.concatenate([jnp.ones(1), jnp.exp(h[5:6]),
+                               jnp.exp(h[6] - jnp.arange(RK - 2)/jnp.exp(h[7]))])
     wts = 0.5*wts/wts.sum()
     A, mu, sg, B, hl, hr = P
     d0 = EDGE[:, None] - mu[None]
@@ -265,7 +274,12 @@ def model(lam, P, h, wq, kq, ng):
         else:
             dF = A*ndtr((d0 + x)/sg) - c0 + cum_wing(d0 + x, B, hl, hr, jnp) - w0
         J = lam + jnp.pad(dF, ((0, 1), (0, 0))) - jnp.pad(dF, ((1, 0), (0, 0)))
-        Q = Q + J*dt
+        if SPILL2:
+            f = jax.nn.sigmoid(h[9])*jnp.exp(jnp.minimum((Q - W)/jnp.exp(h[10]), 0.))
+            Jp = f*jnp.maximum(J, 0.)*dt
+            Q = Q + J*dt - Jp + spread(keep*Jp, wts)
+        else:
+            Q = Q + J*dt
         for _ in range(NCAS):
             E = DW*jax.nn.softplus((Q - W)/DW)
             Q = Q - E + spread(keep*E, wts)
@@ -345,6 +359,8 @@ IKQ = (n, n + NR*NC)                     # arriving fraction of every pixel
 n += NR*NC
 IFG = (n, n + len(TRAIN))                # first-group factor of every visit (percent)
 n += len(TRAIN) if FG else 0
+IH2 = (n, n + len(H2))                   # second spill and second kernel, last in the vector
+n += len(H2)
 
 
 def h_of(x, h, i):
@@ -353,6 +369,7 @@ def h_of(x, h, i):
 x0 = np.zeros(n)
 x0[:NH] = H0
 x0[NH:NH + NR*NC] = WQ0.ravel()
+x0[slice(*IH2)] = H2
 for k in TRAIN:
     x0[slice(*idx[k])] = np.log(np.maximum(LIN[k][0], 5.)).ravel()
 DAT = REC if FWD else LIN               # what the model is compared with
@@ -363,7 +380,7 @@ WQ0j = jnp.asarray(WQ0)
 
 
 def loss(x):
-    h, wq = x[:NH], x[NH:NH + NR*NC].reshape(NR, NC)
+    h, wq = jnp.concatenate([x[:NH], x[slice(*IH2)]]), x[NH:NH + NR*NC].reshape(NR, NC)
     kq = x[slice(*IKQ)].reshape(NR, NC)*(0. if ONEKEEP else 1.)
     tot = 0.5*jnp.sum(x[IFG[0]:IFG[0] + len(TRAIN)]**2) if FG else 0.
     for i, k in enumerate(TRAIN):
@@ -434,6 +451,8 @@ if FROM:
     a = NH + NR*NC*(1 + len(tf))
     if len(xf) >= a + NR*NC:                       # earlier runs may have no arriving fractions
         x0[slice(*IKQ)] = xf[a:a + NR*NC]
+    if len(zf['h']) == NH + len(H2):
+        x0[slice(*IH2)] = zf['h'][NH:]
     if FG and 'fg' in zf.files and len(zf['fg']) == len(tf):
         for i, k in enumerate(tf):
             if k in TRAIN:
@@ -445,12 +464,19 @@ if MAXIT > 0:
     x = res.x
     log(f'fit: loss {res.fun:.0f} after {res.nit} iterations ({res.message}); '
         f'{time.time() - t0:.0f} s')
-h, wq = x[:NH], x[NH:NH + NR*NC].reshape(NR, NC)
+h, wq = np.r_[x[:NH], x[slice(*IH2)]], x[NH:NH + NR*NC].reshape(NR, NC)
 kq = x[slice(*IKQ)].reshape(NR, NC)*(0. if ONEKEEP else 1.)
 kqj = jnp.asarray(kq)
 a_, b_, rho_ = np.exp(h[0]), np.exp(h[1]), 0.999/(1 + np.exp(-h[2]))
-wts = np.r_[1., np.exp(h[5]), np.exp(h[6] - np.arange(RK - 2)/np.exp(h[7]))]
+if KERN2:
+    wts = np.exp(-np.arange(RK)/np.exp(h[11])) + np.exp(h[12])*np.exp(-np.arange(RK)/np.exp(h[13]))
+    log(f'second kernel: L1 {np.exp(h[11]):.3f}, B {np.exp(h[12]):.4f}, L2 {np.exp(h[13]):.3f} rows')
+else:
+    wts = np.r_[1., np.exp(h[5]), np.exp(h[6] - np.arange(RK - 2)/np.exp(h[7]))]
 wts = wts/wts.sum()
+if SPILL2:
+    log(f'second spill: A2 {1/(1 + np.exp(-h[9])):.4f} of the incoming light at the wall, '
+        f'L2 {np.exp(h[10]):.0f} DN')
 log(f'boundary shift: a {a_:.4f} pixels per {WREF/1e3:.0f} kDN ({a_/WREF*1e6:.2f}e-6 per DN), '
     f'b {b_:.4f}, rho {rho_:.4f}')
 uu = np.array([0.25, 0.5, 0.75, 0.9, 1.0])

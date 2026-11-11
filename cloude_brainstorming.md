@@ -965,6 +965,27 @@ Row 15, model - data at groups 1 / 2 / 3, 16-84% range over 36 columns: `flatNFO
 
 ---
 
+## Second exponential once a pixel fills: in charge and in distance (11 November)
+
+Code: `pixel_subpix.py` switches `spill2` (a filling pixel spills A2 exp((Q - W)/L2) of its incoming light, passed on like the excess) and `kern2` (passed-on charge lands with exp(-(d-1)/L1) + B exp(-(d-1)/L2)). Pixel space, `noise off fwd onekeep fg offfaint toi`, 2500 iterations from `flatGT` (no control run of 2500 more iterations without the terms, so part of the loss drop may be iterations).
+
+| Held-out WASP-39, miss per group (DN) | `flatGT` | `flatS` spill2 | `flatK` kern2 | `flatSK` both |
+|---|---|---|---|---|
+| Training loss | 541k | 529k | 535k | 529k |
+| Own 5-20 kDN | 53 | 52 | 50 | 54 |
+| Own 20-40 kDN | 141 | 156 | 154 | 144 |
+| Own 40-53 kDN | 256 | 234 | 250 | 231 |
+| Next to a full pixel | 369 | 389 | 354 | 397 |
+| Full pixel | 38 | 38 | 39 | 38 |
+| Column sum, groups 4 / 5 | -598 / -1021 | -647 / -878 | -543 / -1016 | -667 / -880 |
+| Row 15 at group 1, 16-84% over columns | [-409,+263] | [-460,+304] | [-439,+389] | [-458,+309] |
+
+- Second spill: A2 0.78 of the incoming light at the wall, e-folding 1.9 kDN. It acts only in the last few kDN (6% of the light at 5 kDN below the wall), and its amplitude equals the measured passed-on fraction (0.78). It trims the column loss at group 5 (-1021 -> -878) and the 40-53 kDN class; nothing else.
+- Second kernel: L1 0.22, B 0.015, L2 1.4-1.5 rows, i.e. the same shape as before (0.975 to the neighbour, 0.018 two rows away). Nothing gained.
+- Neither touches row 15 at groups 1-2 (25-45 kDN, 10-30 kDN below the wall). The brightest pixel's misfit is a response far below full well and differs between columns: a per-pixel response term, not a spill.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.
