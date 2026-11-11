@@ -29,6 +29,14 @@ curve, no map of onsets and no map of amounts of sharing.
     preN       held-out visit: the light is fitted on the first N groups only (before any pixel
                fills), then the walls with the light frozen; later groups are then predictions
     onekeep    one arriving fraction for all pixels (as in the first version)
+    noise      fit the counts gained per group with their own noise (Poisson on the median of
+               NINT integrations plus read noise, floor SIG), pseudo-Huber beyond HUB sigma;
+               nothing is pinned to one group
+    off        a zero-point offset per pixel and visit (DN), Gaussian prior of OFFSIG DN; with
+               noise it only enters the gain of group 1 and is solved in closed form
+    fwd        forward model in recorded counts: charge, inverse lamp curve, capacitance only
+               between pixels that are not full (a full pixel reads its plateau), offset;
+               compared with the recorded counts, nothing is removed from the data
 Reads runs/prism_multi/pixel/medians.npz (median ramps of 13 visits). Trains on 12 visits and
 tests on WASP-39 out of transit with only the light fitted (and the wall of the pixels
 that reach it in that visit). Writes
@@ -58,6 +66,8 @@ def option(name, default, cast=int):
 
 
 FLAT, NOIPC, ONEKEEP = 'flat' in ARGS, 'noipc' in ARGS, 'onekeep' in ARGS
+NOISE, OFF, FWD = 'noise' in ARGS, 'off' in ARGS, 'fwd' in ARGS
+assert NOISE or not OFF, 'off needs noise'
 NSUB, FROM, NPRE = option('nsub', 6), option('from', None, str), option('pre', 0)
 OUT = Path('runs/prism_multi/pixel')
 C0, C1 = 90, 126
@@ -68,6 +78,19 @@ TRAIN = ['trappist1a', 'trappist1b', 'trappist1c', 'trappist1d', 'hats72', 'toi3
 TEST = 'wasp39'
 LAMP = C.own_curve('lamp')
 W0 = float(LAMP(np.array(55.3e3)))
+NINT, HUB, OFFSIG = 200, 4., 15.
+LAMP_E = [float(e) for e in np.load(C.LAMP_CURVE)]
+
+
+def unlamp(Q):
+    """Inverse of the lamp curve (Newton steps from the charge itself), differentiable."""
+    x = Q
+    for _ in range(4):
+        u = x/C.SC
+        f = (u + sum(e*u**(m + 2) for m, e in enumerate(LAMP_E)))*C.SC - Q
+        df = 1 + sum(e*(m + 2)*u**(m + 1) for m, e in enumerate(LAMP_E))
+        x = x - f/df
+    return x
 
 
 def log(s):
@@ -245,6 +268,53 @@ def model(lam, P, h, wq, kq, ng):
     return jax.lax.scan(sub, jnp.zeros_like(lam), dts)[1][NSUB - 1::NSUB]
 
 
+def predict(lam, P, h, wq, kq, off, ng):
+    """What is compared with the data: lamp-linearised charge, or recorded counts with fwd.
+
+    A full pixel's node is clamped: it reads its own plateau and does not follow its neighbours
+    through the capacitance. ``off`` is the zero-point offset of every pixel (DN).
+    """
+    S = model(lam, P, h, wq, kq, ng)
+    if not FWD:
+        return S + off
+    W = W0 + 2e3*h[3] + 1e3*wq
+    X = unlamp(S)
+    m = jax.nn.sigmoid((W - S)/DW - 3.)
+    Pd = jnp.pad(X, ((0, 0), (1, 1), (1, 1)), mode='edge')
+    cap = AV*(Pd[:, :-2, 1:-1] + Pd[:, 2:, 1:-1] - 2*X) + AH*(Pd[:, 1:-1, :-2] + Pd[:, 1:-1, 2:]
+                                                              - 2*X)
+    return X + m*cap + off
+
+
+def gains(A, xp=jnp):
+    return xp.diff(xp.concatenate([xp.zeros_like(A[:1]), A]), axis=0)
+
+
+def sigma_of(D):
+    """Noise of the counts gained per group in a median of NINT integrations (DN)."""
+    g = np.maximum(gains(D, np), 0.)
+    return np.sqrt(SIG**2 + 0.5*np.pi/NINT*(g/C.GAIN + 2*C.READ_NOISE**2))
+
+
+def fit_offset(D, S, sg):
+    """Best zero-point offset of every pixel for the model S (no offset in it), in closed form.
+
+    With the loss on counts gained per group the offset only changes the gain of group 1, so
+    the best value under a Gaussian prior of OFFSIG is a shrunk group-1 difference.
+    """
+    if not OFF:
+        return 0.
+    return (D[0] - S[0])*OFFSIG**2/(OFFSIG**2 + sg[0]**2)
+
+
+def misfit(D, S, sg):
+    """Loss of one visit: counts gained per group with their noise, or the earlier one."""
+    if NOISE:
+        r = (gains(S) - gains(D))/sg
+        return jnp.sum(HUB**2*(jnp.sqrt(1 + (r/HUB)**2) - 1))
+    return jnp.sum(robust((D - S)/SIG))
+
+
 def robust(r):
     return jnp.sqrt(1 + r**2) - 1
 
@@ -256,14 +326,16 @@ idx, n = {}, NH + NR*NC
 for k in TRAIN:
     idx[k] = (n, n + NR*NC)
     n += NR*NC
-IKQ = (n, n + NR*NC)                     # arriving fraction of every pixel, last in the vector
+IKQ = (n, n + NR*NC)                     # arriving fraction of every pixel
 n += NR*NC
 x0 = np.zeros(n)
 x0[:NH] = H0
 x0[NH:NH + NR*NC] = WQ0.ravel()
 for k in TRAIN:
     x0[slice(*idx[k])] = np.log(np.maximum(LIN[k][0], 5.)).ravel()
-Dj = {k: jnp.asarray(LIN[k]) for k in LIN}
+DAT = REC if FWD else LIN               # what the model is compared with
+Dj = {k: jnp.asarray(DAT[k]) for k in DAT}
+SGj = {k: jnp.asarray(sigma_of(DAT[k])) for k in DAT}
 Pj = {k: jnp.asarray(PROF[k]) for k in PROF}
 WQ0j = jnp.asarray(WQ0)
 
@@ -273,8 +345,11 @@ def loss(x):
     kq = x[slice(*IKQ)].reshape(NR, NC)*(0. if ONEKEEP else 1.)
     tot = 0.
     for k in TRAIN:
-        S = model(jnp.exp(x[slice(*idx[k])].reshape(NR, NC)), Pj[k], h, wq, kq, Dj[k].shape[0])
-        tot = tot + jnp.sum(robust((Dj[k] - S)/SIG))
+        S = predict(jnp.exp(x[slice(*idx[k])].reshape(NR, NC)), Pj[k], h, wq, kq, 0.,
+                    Dj[k].shape[0])
+        off = fit_offset(Dj[k], S, SGj[k])
+        S = S + off
+        tot = tot + misfit(Dj[k], S, SGj[k]) + (0.5*jnp.sum((off/OFFSIG)**2) if OFF else 0.)
     return tot + jnp.sum(robust(wq - WQ0j)) + jnp.sum(robust(kq))
 
 
@@ -286,6 +361,18 @@ def run(fun, x, maxiter):
         return float(a), np.asarray(g, float)
     return minimize(f, x, jac=True, method='L-BFGS-B',
                     options=dict(maxiter=maxiter, maxfun=2*maxiter))
+
+
+def class_masks(X):
+    """Pixels and groups by state of the recorded counts, as in classes()."""
+    pk = np.maximum.reduce([np.roll(X, s_, axis=a) for s_, a in ((1, 1), (-1, 1), (1, 2), (-1, 2))])
+    full = pk > 53e3
+    return (('quiet, 1-5 kDN', (X > 1e3) & (X < 5e3) & ~full),
+            ('own 5-20 kDN', (X >= 5e3) & (X < 2e4) & ~full),
+            ('own 20-40 kDN', (X >= 2e4) & (X < 4e4) & ~full),
+            ('own 40-53 kDN', (X >= 4e4) & (X < 5.3e4) & ~full),
+            ('own < 40 kDN, next to > 53', (X < 4e4) & full),
+            ('own > 53 kDN', X >= 5.3e4))
 
 
 def classes(X, D, S):
@@ -341,10 +428,12 @@ kp = 1/(1 + np.exp(-(h[4] + kq)))
 i15 = list(rows).index(15)
 log('arriving fraction of the pixels of row 15 that show a plateau in training, by column: '
     + ' '.join(f'{c}:{v:.2f}' for c, v, f in zip(cols, kp[i15], flat_top[i15]) if f))
-pred = {k: classes(REC[k], LIN[k], model(jnp.exp(jnp.asarray(x[slice(*idx[k])].reshape(NR, NC))),
-                                         Pj[k], jnp.asarray(h), jnp.asarray(wq), kqj,
-                                         REC[k].shape[0]))
-        for k in TRAIN}
+OFFS, pred = {}, {}
+for k in TRAIN:
+    S0 = predict(jnp.exp(jnp.asarray(x[slice(*idx[k])].reshape(NR, NC))), Pj[k], jnp.asarray(h),
+                 jnp.asarray(wq), kqj, 0., REC[k].shape[0])
+    OFFS[k] = np.asarray(fit_offset(Dj[k], S0, SGj[k]))*np.ones((NR, NC))
+    pred[k] = classes(REC[k], DAT[k], np.asarray(S0) + OFFS[k])
 log('training misfit, median |miss| / increment (median |miss| DN, number of values):')
 for lab in LABS:
     v = np.array([pred[k][lab] for k in TRAIN if lab in pred[k]])
@@ -362,9 +451,11 @@ MTj, wqj = jnp.asarray(MT), jnp.asarray(wq)
 
 
 def loss_test(v):
-    wt = jnp.where(MTj, v[NR*NC:].reshape(NR, NC), wqj)
-    S = model(jnp.exp(v[:NR*NC].reshape(NR, NC)), Pj[TEST], hj, wt, kqj, ngT)
-    return jnp.sum(robust((Dj[TEST] - S)/SIG))
+    wt = jnp.where(MTj, v[NR*NC:2*NR*NC].reshape(NR, NC), wqj)
+    S = predict(jnp.exp(v[:NR*NC].reshape(NR, NC)), Pj[TEST], hj, wt, kqj, 0., ngT)
+    off = fit_offset(Dj[TEST], S, SGj[TEST])
+    S = S + off
+    return misfit(Dj[TEST], S, SGj[TEST]) + (0.5*jnp.sum((off/OFFSIG)**2) if OFF else 0.)
 
 
 v0 = np.r_[np.log(np.maximum(LIN[TEST][0], 5.)).ravel(), wq_start.ravel()]
@@ -377,20 +468,28 @@ if NPRE:
 
     r1 = run(loss_pre, v0[:NR*NC], 3000)
     lam_j = jnp.asarray(r1.x)
-    r2 = run(lambda w: loss_test(jnp.concatenate([lam_j, w])), v0[NR*NC:], 3000)
+    r2 = run(lambda w: loss_test(jnp.concatenate([lam_j, w])), v0[NR*NC:2*NR*NC], 3000)
     vT, nitT = np.r_[r1.x, r2.x], r1.nit
     log(f'held-out light from the first {NPRE} groups only; walls fitted after, light frozen')
 else:
     rl = run(loss_test, v0, 3000)
     vT, nitT = rl.x, rl.nit
 lamT = np.exp(vT[:NR*NC].reshape(NR, NC))
-wqT = np.where(MT, vT[NR*NC:].reshape(NR, NC), wq)
-ST = np.asarray(model(jnp.asarray(lamT), Pj[TEST], hj, jnp.asarray(wqT), kqj, ngT))
+wqT = np.where(MT, vT[NR*NC:2*NR*NC].reshape(NR, NC), wq)
+ST = np.asarray(predict(jnp.asarray(lamT), Pj[TEST], hj, jnp.asarray(wqT), kqj, 0., ngT))
+offT = np.asarray(fit_offset(DAT[TEST], ST, np.asarray(SGj[TEST])))*np.ones((NR, NC))
+ST = ST + offT
 log(f'{int(MT.sum())} pixels of {TEST} show a plateau; their walls are fitted with the light')
 log(f'held-out {TEST}, shared parameters frozen, light fitted ({nitT} iterations): '
     'median |miss| / increment')
-for lab, v in classes(REC[TEST], LIN[TEST], ST).items():
+for lab, v in classes(REC[TEST], DAT[TEST], ST).items():
     log(f'  {lab:28s}: {100*v[0]:6.2f}% ({v[1]:5.0f} DN, n {v[2]})')
+log(f'held-out {TEST}, the same on the counts gained per group: median |miss| (DN), and in '
+    'units of the noise')
+SGT = np.asarray(SGj[TEST])
+for lab, sel in class_masks(REC[TEST]):
+    mg = np.abs(gains(ST, np) - gains(DAT[TEST], np))
+    log(f'  {lab:28s}: {np.median(mg[sel]):6.0f} DN, {np.median((mg/SGT)[sel]):6.1f} sigma')
 gain = lambda A: np.diff(np.concatenate([np.zeros((1,) + A.shape[1:]), A]), axis=0)  # noqa: E731
 known = flat_top[i15]                    # columns whose row-15 pixel fills in a training visit
 for lab, sel in (('all columns', np.ones(NC, bool)),
@@ -400,13 +499,27 @@ for lab, sel in (('all columns', np.ones(NC, bool)),
         'in brackets the data (kDN)')
     for r in range(12, 19):
         i = list(rows).index(r)
-        dd = np.median(gain(LIN[TEST])[:, i][:, sel], 1)
-        dm = np.median((gain(ST)[:, i] - gain(LIN[TEST])[:, i])[:, sel], 1)
+        dd = np.median(gain(DAT[TEST])[:, i][:, sel], 1)
+        dm = np.median((gain(ST)[:, i] - gain(DAT[TEST])[:, i])[:, sel], 1)
         log(f'  row {r}: ' + ' '.join(f'{v:+6.0f}' for v in dm) + '   ('
             + ' '.join(f'{v/1e3:.2f}' for v in dd) + ')')
-    tot = np.median((gain(ST) - gain(LIN[TEST])).sum(1)[:, sel], 1)
+    tot = np.median((gain(ST) - gain(DAT[TEST])).sum(1)[:, sel], 1)
     log('  all rows: ' + ' '.join(f'{v:+6.0f}' for v in tot))
+GD, GM = gain(DAT[TEST]), gain(ST)
+log('held-out, change of the counts gained from group 1 to 2 (DN), median over columns: '
+    'data | model')
+for r in range(13, 18):
+    i = list(rows).index(r)
+    log(f'  row {r}: {np.median(GD[1, i] - GD[0, i]):+6.0f} | {np.median(GM[1, i] - GM[0, i]):+6.0f}')
+if OFF:
+    rs = lambda a: 1.4826*np.median(np.abs(a - np.median(a)))  # noqa: E731
+    odd = (rows % 2 == 1)[:, None]
+    for k, o in list(OFFS.items()) + [(TEST, offT)]:
+        log(f'offsets {k:11s}: robust scatter {rs(o):5.1f} DN, odd minus even rows '
+            f'{np.median(o[np.broadcast_to(odd, o.shape)]) - np.median(o[~np.broadcast_to(odd, o.shape)]):+5.1f}'
+            f' DN, row 15 median {np.median(o[list(rows).index(15)]):+5.1f} DN')
 np.savez(OUT/f'subpix_{TAG}.npz', x=x, h=h, wq=wq, kq=kq, rows=rows, cols=cols, train=TRAIN,
          test_model=ST, test_linear=LIN[TEST], test_recorded=REC[TEST], test_light=lamT,
-         test_profile=PROF[TEST], test_wq=wqT)
+         test_profile=PROF[TEST], test_wq=wqT, test_off=offT,
+         offsets=np.array([OFFS[k] for k in TRAIN]))
 log(f'done in {time.time() - t0:.0f} s')

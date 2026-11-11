@@ -912,6 +912,35 @@ Risks. The per-pixel passed-on fraction can only be learned for pixels that fill
 
 ---
 
+## Pixel-space model with a noise model, zero-point offsets and a forward model (11 November)
+
+Code: `pixel_subpix.py <tag> 2500 flat onekeep fromflat1 noise off [fwd]`; logs `validation/runs/prism_multi/pixel/subpix_{flatN,flatNF,flatNO,flatNFO}.log`. All are pixel space (no moving boundaries) with one shared passed-on fraction, so against `flat1` only the loss, the offsets and the forward model change. Held-out WASP-39: light, walls and offsets fitted on all five groups (no pinning to groups 1-2).
+
+- `noise`: loss on the counts gained per group (nearly independent), sigma = sqrt(3^2 + pi/2/200 (gain/1.4 + 2 x 7.1^2)) DN, about 12 DN for a core pixel at 25 kDN per group; pseudo-Huber beyond 4 sigma.
+- `off`: zero-point offset per pixel and visit, Gaussian prior 15 DN. With the gain loss it only enters group 1, so it is solved in closed form. A first version with free offset parameters left them at 0 (gradients 1e4 smaller than those of the light; `flatN`, `flatNF` are therefore noise-only).
+- `fwd`: charge -> inverse lamp curve -> capacitance only between pixels that are not full -> offset; compared with recorded counts.
+
+Held-out WASP-39, median miss on the counts gained per group (DN):
+
+| | `flat1` old loss | `flatN` noise | `flatNF` + fwd | `flatNO` noise + off | `flatNFO` all three |
+|---|---|---|---|---|---|
+| Quiet 1-5 kDN | 6 | 4 | 4 | 3 | 3 |
+| Own 5-20 kDN | 136 | 95 | 66 | 50 | 38 |
+| Own 20-40 kDN | 97 | 202 | 142 | 109 | 94 |
+| Own 40-53 kDN | 181 | 135 | 123 | 193 | 142 |
+| Next to a full pixel | 485 | 491 | 436 | 511 | 494 |
+| Full pixel | 251 | 207 | 41 | 211 | 39 |
+
+Change of the counts gained from group 1 to 2, rows 14 / 16 (DN): `flatNO` 749 / 523 against 889 / 514 (lamp-linearised); `flatNFO` 251 / 444 against 263 / 437 (recorded). Column sum, model - data, groups 1-5, `flatNFO`: +65 +163 +302 -925 -1450.
+
+- The forward model fixes full pixels (211 -> 39 DN): the clamped node is confirmed.
+- Noise model plus offsets cut the miss at 5-20 kDN from 136 to 38 DN without pinning.
+- In recorded counts the pixel-space model gets the 1 -> 2 split within 12 DN. The case for moving boundaries was made with the old loss; it has to be tested again with `noise off fwd` (sub-pixel against `flatNFO`).
+- The offsets of core pixels are not bias: row 15 median +40 to +76 DN in the first family of visits, -43 DN in WASP-39, against 9-18 DN scatter in unlit pixels. They take up the group-1 deficit that is proportional to the light (TRAPPIST-1 about -0.5%). The prior is too weak for core pixels (shrinkage 0.6 at sigma 12 DN). Needed: a first-group factor per visit (or the physical cause), and offsets from unlit pixels and row parity, not free for the core.
+- Untouched: next to full pixels (about 500 DN), row 16 short by 700-800 DN in groups 4-5, the column losing 0.9-1.5 kDN too much. That is the hop regime; train with TOI-4010.
+
+---
+
 **Terms used throughout**
 
 - A **read** is the recorded counts at one group; read 0 is the first.

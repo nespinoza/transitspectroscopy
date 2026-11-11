@@ -1819,3 +1819,7 @@ prism_colsum_lc.py, prism_reduce_means.py, prism_reduce_sums.py, prism_onelaw.py
 - [x] Moving pixel boundaries in physical space (pixel_subpix.py): light-free test gets the 60/40 split (rows 14/16 +940/+479 against +889/+514 measured); pixel-space law gives about 650/650.
 - [x] Wall is a fixed recorded level (clamped node); capacitance removal creates a false 100-150 DN decline. Fixed per-pixel bias offset 9-18 DN in two families of visits (superbias mismatch).
 - [x] Per-pixel passed-on fraction (keep2 vs one2): next to full 696 -> 544 DN held out; fitted fractions r 0.97 with census but 0.09 low. More iterations don't fix held-out misfit. Census over 18 visits: fraction is a pixel property (r 0.89). TOI-4010 has two adjacent full pixels: the training set for the hop law. Next steps in cloude_brainstorming.md.
+
+## 2026-11-11: noise model, offsets, forward model (pixel space)
+
+- [x] pixel_subpix.py switches noise / off / fwd. Held-out WASP-39 per-group misses: 5-20 kDN 136 -> 38 DN, full pixels 251 -> 39 DN (forward model). Next to full unchanged (~500 DN). Core offsets absorb the group-1 deficit; needs a per-visit first-group term. Re-test moving boundaries under the new loss.
