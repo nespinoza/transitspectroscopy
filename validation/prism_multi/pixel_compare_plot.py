@@ -21,7 +21,8 @@ INK, COL = '#222222', ('#0072B2', '#D55E00', '#009E73')
 LAB = {'subNFO': 'moving boundaries', 'flatNFO': 'pixel space',
        'subGT': 'moving boundaries', 'flatGT': 'pixel space, before',
        'flatS': 'pixel space, second spill', 'flatK': 'pixel space, second kernel',
-       'flatW': 'pixel space, term from the wall', 'phys_p1': 'physical model as specified'}
+       'flatW': 'pixel space, term from the wall', 'phys_p1': 'physical, as specified (p1)',
+       'phys_p2': 'physical, voltage contrast (p2)', 'phys_p3': 'physical, hop routing (p3)'}
 
 R = {t: np.load(OUT/(f'{t}.npz' if t.startswith('phys_') else f'subpix_{t}.npz'))
      for t in TAGS}

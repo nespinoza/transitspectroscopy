@@ -1,6 +1,6 @@
 # A physical model of the PRISM ramps: three versions against our earlier model
 
-11 November 2026. Data: median ramps of 16 visits, rows 8-23, columns 90-125. Training: 15 visits (TRAPPIST-1 x4, HATS-72, TOI-3714, TOI-3984, Kepler-51, LP 791-18, PH2, WASP-6, WASP-19, TOI-4010 x3). Test: WASP-39 out of transit, never seen in training. Code: `validation/prism_multi/pixel_phys.py` (new model), `pixel_subpix.py` (earlier model). Status: version 1 finished; versions 2 and 3 are still running and their sections are marked *pending*.
+11 November 2026. Data: median ramps of 16 visits, rows 8-23, columns 90-125. Training: 15 visits (TRAPPIST-1 x4, HATS-72, TOI-3714, TOI-3984, Kepler-51, LP 791-18, PH2, WASP-6, WASP-19, TOI-4010 x3). Test: WASP-39 out of transit, never seen in training. Code: `validation/prism_multi/pixel_phys.py` (new model), `pixel_subpix.py` (earlier model). Status: all three versions finished (2500 iterations each, not converged).
 
 ---
 
@@ -109,13 +109,32 @@ with W = exp(−√((Δx/ℓ_x)² + (Δy/ℓ_y)²)), neighbours up to 2 rows and
 - **The sideways share of the overflow is probably not real.** In the core, sideways neighbours are usually full at the same time, and this routing skips full pixels. So ℓ_x,sat is barely constrained here.
 - **No charge leaves the patch.** The "left the patch" line in the log (3.1% at group 1, falling as 1/group) is exactly the first-group factor. The bookkeeping does not yet include that factor; it is not a leak.
 
-### `p2`: contrast in converted counts
+### `p2` and `p3`
 
-*Pending.* What to look for: does α come off its limit, do the 20-40 kDN misses shrink, and does the response curve return towards the lamp curve?
+| Held-out WASP-39 | `flatW` | `p1` as specified | `p2` voltage contrast | `p3` hop routing |
+|---|---|---|---|---|
+| Training loss | 494k | 730k | 760k | **702k** |
+| Quiet, 1-5 kDN | 3 DN | 10 | 10 | 10 |
+| Own 5-20 kDN | 55 | 66 | 79 | 73 |
+| Own 20-40 kDN | 215 | 99 | 110 | **93** |
+| Own 40-53 kDN | 263 | 242 | 307 | 370 |
+| Next to a full pixel | 296 | 453 | 454 | 481 |
+| Full pixel | 36 | 31 | 31 | **26** |
+| Column sum, groups 4 / 5 | −367 / −431 | −1079 / +1337 | −1152 / +1360 | −906 / **−1116** |
+| Row 14, change of gain group 1 → 2 (data +263) | | +64 | +16 | +95 |
+| α (limit 1) | | 0.9999 | 0.9996 | 0.9995 |
+| ρ (passed on) | | 0.71 | 0.71 | 0.79 |
 
-### `p3`: overflow through full pixels with loss
+**`p2`: voltage contrast is worse.** Training loss 760k against 730k. It is worse in every class before the fill, and row 14 gains +16 DN instead of +263 in the light-free test. A voltage contrast flattens near full well, which is exactly where the data need the transfer to grow. So the steep growth near full well that our earlier shift law had is real and has to come from elsewhere: a voltage that collapses faster than the Chebyshev response suggests, or a collection area that shrinks non-linearly with the bias. Contrast in electrons stays.
 
-*Pending.* What to look for: row 16 and the column sum at groups 4-5 (the `p1` failure), the miss next to full pixels (`p1` 453 DN, `flatW` 296), and whether the fitted ρ and kernel agree with the census (about 0.78 passed on, 97% to the next row).
+**`p3`: hop routing removes the post-fill overshoot.**
+- The best training loss of the three (702k).
+- The column sum at group 5 no longer jumps to +1.3 kDN; it is −1.1 kDN, short in the same direction as `flatW`.
+- Row 16 at group 5 is −0.6 kDN (median over columns) instead of +1.4. In the plot: column 108 row 16 is −0.8 kDN instead of +3.6, and column 116 row 16 is +0.3 instead of +1.4. In column 100, row 16 goes to −2.0 kDN: too little arrives there.
+- ρ = 0.79, matching the census (0.80), with 30% to each vertical neighbour.
+- The transfer stays too weak (α at its limit, row 14 +95 against +263), and the 40-53 kDN class gets worse (370 DN). So the pre-fill law, not the routing, is now the main limit.
+
+**Overall.** Hop routing is right and voltage contrast is wrong. All three versions hit the same limit on the transfer strength. Before the fill, the physical model already beats the earlier one at 20-40 kDN, by half. After the fill it is still worse (next to full pixels 453-481 against 296 DN). That is expected: it lacks the earlier model's passed-on fraction that grows after the fill, which was worth 9% of the training loss on its own.
 
 ## 6. What we already know regardless of the pending fits
 
@@ -128,11 +147,13 @@ with W = exp(−√((Δx/ℓ_x)² + (Δy/ℓ_y)²)), neighbours up to 2 rows and
 
 ## 7. Next
 
-One combined fit run to convergence, starting from the best of the three:
-- the better contrast (`p1` or `p2`);
-- hop routing if `p3` confirms it;
-- the relaxed normalisation α·u/(1 + α·U);
+One combined fit run to convergence, starting from `p3`:
+- contrast in electrons;
+- hop routing;
+- the relaxed normalisation α·u/(1 + α·U), so the transfer can be as strong as the data ask;
 - the passed-on fraction growing from the wall.
+
+Expected: row 14 approaches +263 DN in the light-free test, 40-53 kDN improves, and the miss next to full pixels drops towards `flatW` (296 DN) or below. If the transfer still saturates, the contrast law itself needs a steeper form near full well.
 
 Then:
 - per-pixel response coefficients for pixels that reach above 20 kDN;
