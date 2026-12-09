@@ -90,7 +90,7 @@ AV, AH = 0.0058, 0.0068          # inter-pixel capacitance per vertical and hori
 SIG, DW, NCAS, RK, WREF = 3., 100., 6, 5, 6.5e4
 TRAIN = ['trappist1a', 'trappist1b', 'trappist1c', 'trappist1d', 'hats72', 'toi3714', 'toi3984',
          'kepler51', 'lp791', 'ph2a', 'wasp6', 'wasp19a']
-TEST = 'wasp39'
+TEST = ([a[4:] for a in ARGS if a.startswith('test')] or ['wasp39'])[0]   # test<visit>: held-out visit
 if 'toi' in sys.argv[3:]:
     TRAIN = TRAIN + ['toi4010', 'toi4010b', 'toi4010c']
 LAMP = C.own_curve('lamp')
@@ -191,6 +191,8 @@ def fit_profile(r, rows):
 
 z = np.load(OUT/'medians.npz')
 z2 = np.load(OUT/'medians_extra.npz')          # visits cached later (TOI-4010, ...)
+if TEST not in z.files and TEST not in z2.files:   # e.g. trappist1new, from medians_new.npz
+    z2 = {**{k: z2[k] for k in z2.files}, TEST: np.load(OUT/'medians_new.npz')[TEST]}
 rows, cols_all = z['rows'], z['cols']
 cols = cols_all[(cols_all >= C0) & (cols_all < C1)]
 NR, NC = len(rows), len(cols)
@@ -605,5 +607,5 @@ if OFF:
 np.savez(OUT/f'subpix_{TAG}.npz', x=x, h=h, wq=wq, kq=kq, rows=rows, cols=cols, train=TRAIN,
          test_model=ST, test_linear=LIN[TEST], test_recorded=REC[TEST], test_light=lamT,
          test_profile=PROF[TEST], test_wq=wqT, test_off=offT,
-         offsets=np.array([OFFS[k] for k in TRAIN]), fg=FGS, test_fg=fgT)
+         offsets=np.array([OFFS[k] for k in TRAIN]), fg=FGS, test_fg=fgT, test=TEST)
 log(f'done in {time.time() - t0:.0f} s')

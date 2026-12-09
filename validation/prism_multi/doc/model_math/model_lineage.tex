@@ -1,0 +1,915 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref,caption,float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,patterns,shapes.geometric}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\captionsetup{font=small,labelfont=bf}
+\definecolor{share}{HTML}{1F5FBF}
+\definecolor{spill}{HTML}{C27A00}
+\definecolor{lost}{HTML}{B23A2E}
+\definecolor{q1}{HTML}{E3E8EF}
+\definecolor{q2}{HTML}{C4CFDD}
+\definecolor{q3}{HTML}{94A6BE}
+\definecolor{full}{HTML}{5F7491}
+\definecolor{dep}{HTML}{F2D9A6}
+\newcommand{\kDN}{\,\mathrm{kDN}}
+\newcommand{\DN}{\,\mathrm{DN}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\pos}[1]{\left[#1\right]_{+}}
+\tikzset{
+  pix/.style={draw=black!45, minimum width=1.25cm, minimum height=0.85cm, inner sep=0},
+  ar/.style={-{Stealth[length=2.2mm]}, line width=#1},
+  ar/.default=1.2pt,
+  note/.style={font=\footnotesize, align=center},
+}
+
+\title{The PRISM charge model:\\ its equations, and how they descend from the moving-boundary model}
+\author{Working notes (\texttt{pixel\_phys.py}, \texttt{pixel\_subpix.py})}
+\date{12 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Two models describe how NIRSpec PRISM SUB512 pixels turn light into recorded counts when the spectrum is
+bright enough to saturate. The earlier model (\texttt{flatW}) moves the boundary between two pixels as they
+fill. The physical model (\texttt{k1}, and \texttt{f1} with offsets per family of visits) lets the depletion
+a pixel has lost decide where new light is collected. This note writes both down, term by term, with a
+diagram of what each term models. It shows that the moving-boundary model is a limit of the physical one,
+and that the two fits found the same law independently. The two are compared on two visits never used in
+training: WASP-39 and the TRAPPIST-1 visit jw09256\,o013.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{The picture}
+
+A pixel of the H2RG is a reverse-biased p--n junction. Light makes electron--hole pairs in the
+absorbing layer below the junctions, and the electric field of the depletion region of each junction
+sweeps the charge in (Fig.~\ref{fig:picture}). Four things happen between the light and the number we
+record:
+
+\begin{enumerate}
+\item \textbf{The neighbours take some of the light.} A pixel that holds more charge has less reverse
+bias, so its depletion region is thinner and its field weaker than its neighbour's. Charge made near
+the edge it shares with a less charged neighbour is collected by that neighbour. Charge already stored
+never moves; only new light changes destination.
+\item \textbf{At full well the pixel stops keeping charge.} Light keeps arriving. What the pixel cannot
+hold either reaches the neighbours or is lost. A full neighbour takes it in and passes it on again,
+losing some each time.
+\item \textbf{The readout converts charge to counts non-linearly.} Each new electron moves the voltage
+less as the junction fills. This belongs to the pixel alone.
+\item \textbf{The reading carries two things that are not charge.} A neighbour's voltage leaks into the
+reading through the capacitance between pixels (unless the pixel is full and clamped). And every pixel
+has a fixed zero-point offset.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % absorbing layer
+  \fill[q1] (0,0) rectangle (12,2.2);
+  \node[note, anchor=west] at (0.1,0.25) {absorbing layer};
+  % three pixels: depletion depth decreases with charge
+  \foreach \x/\d/\lab/\q in {0/1.6/{empty}/q1, 4/0.75/{fuller}/q3, 8/1.6/{empty}/q1}{
+    \fill[dep] (\x+0.3,2.2) rectangle (\x+3.7,2.2-\d);
+    \draw[black!50] (\x+0.3,2.2) rectangle (\x+3.7,2.2-\d);
+    \fill[\q] (\x+0.9,2.2) rectangle (\x+3.1,2.6);
+    \draw[black!60] (\x+0.9,2.2) rectangle (\x+3.1,2.6);
+    \node[note] at (\x+2,2.95) {\lab};
+  }
+  \node[note] at (6,1.75) {thin depletion:\\weak field};
+  \node[note] at (2,1.25) {thick depletion};
+  % pixel boundaries at rest
+  \foreach \x in {4,8} \draw[densely dashed, black!50] (\x,0) -- (\x,2.2);
+  % light
+  \foreach \x in {1,2,3,5,6,7,9,10,11} \draw[ar=0.8pt, black!60] (\x,-0.9) -- (\x,-0.1);
+  \node[note, anchor=west] at (12.1,-0.5) {light};
+  % charge near the edge of the fuller pixel goes to the empty neighbour
+  \draw[ar, share] (4.4,0.4) .. controls (4.0,0.8) .. (3.3,1.1);
+  \draw[ar, share] (7.6,0.4) .. controls (8.0,0.8) .. (8.7,1.1);
+  \draw[ar, black!70] (6,0.4) -- (6,1.35);
+  \node[note, share, anchor=north] at (4.0,-1.0) {taken by the neighbour};
+  \node[note, share, anchor=north] at (8.0,-1.0) {taken by the neighbour};
+\end{tikzpicture}
+\caption{Cross-section through three pixels across the trace. Each pixel's depletion region (sand)
+gets thinner as it stores charge (grey box above, darker is fuller). Charge made near the edge of the
+fuller pixel is swept into the empty neighbours (blue). The fuller pixel still collects the charge
+made under its centre (black).}
+\label{fig:picture}
+\end{figure}
+
+Both models describe exactly these four things. The earlier model says \emph{how far the boundary
+between two pixels moves}. The physical model says \emph{how much depletion a pixel has lost}, and
+lets the difference decide where new light goes. The main result of this note
+(Sec.~\ref{sec:connection}):
+
+\begin{quote}
+\textbf{The moving-boundary model is the physical model taken along one column, with the light of the
+two pixels averaged and the normalisation dropped.} The two fitted laws for how a pixel's charge pulls
+the boundary agree within a factor 1.5 over the whole well. The passed-on fraction after a fill came
+out the same in both, fitted independently.
+\end{quote}
+
+\paragraph{Notation.}
+$i,j$ are pixels; $j$ runs over the 14 neighbours up to two rows ($y$, across the trace) and one column
+($x$, along the dispersion) away. $F_i$ is the light per group that would land in pixel $i$ with nothing
+moving (lamp-linearised DN), fitted per pixel and visit. $N_i(t)$ (physical model) or $Q_i(t)$ (earlier
+model) is the charge held, in lamp-linearised DN with the gain fixed to 1. $G(N)$ is the response:
+the recorded counts that a charge $N$ produces. $W_i$ is the full well. $X_i(g)$ is the recorded count at
+the end of group $g$ (superbias and background rows removed). Time $t$ is in groups; each group is
+integrated in 6 equal sub-steps.
+
+%======================================================================
+\section{The earlier model: moving boundaries (\texttt{flatW})}
+\label{sec:earlier}
+
+\subsection{Collection: the boundary moves towards the fuller pixel}
+
+Between two rows there is a boundary. At rest it sits halfway. A pixel that holds charge pushes its side
+of every boundary towards itself by a distance $s(Q)$ that grows with its charge
+(Fig.~\ref{fig:boundary}). The boundary between rows $i$ and $i+1$ sits at
+\begin{equation}
+y_{i+1/2} \;=\; i+\tfrac12 \;+\; s(Q_{i+1}) \;-\; s(Q_i).
+\label{eq:boundary}
+\end{equation}
+The strip that changes sides carries the light that falls on it into the neighbour. In the pixel-space
+version used here (\texttt{flat}) the light in the strip is the mean of the two pixels', so the net light
+per group flowing from $i$ to its neighbour $j=i\pm1$ is
+\begin{equation}
+J_{i\to j} \;=\; \bigl[s(Q_i)-s(Q_j)\bigr]\;\tfrac12\,(F_i+F_j),
+\qquad
+\frac{\dd Q_i}{\dd t} \;=\; F_i - \sum_{j=i\pm1} J_{i\to j}.
+\label{eq:flow-old}
+\end{equation}
+
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % rows as horizontal bands; row i (fuller) and row i+1
+  \fill[q3] (0,2) rectangle (6,3.2);
+  \fill[q1] (0,0.8) rectangle (6,2);
+  \node[note, anchor=west] at (6.2,2.6) {row $i$, charge $Q_i$ (fuller)};
+  \node[note, anchor=west] at (6.2,1.4) {row $i{+}1$, charge $Q_{i+1}$};
+  % boundary at rest
+  \draw[densely dashed, black!60] (0,2) -- (6,2);
+  \node[note, anchor=east] at (0,2) {at rest};
+  % moved boundary
+  \draw[very thick, share] (0,2.45) -- (6,2.45);
+  \node[note, share, anchor=east] at (0,2.45) {moved};
+  % strip
+  \fill[pattern=north east lines, pattern color=share] (0,2) rectangle (6,2.45);
+  \draw[decoration={brace,amplitude=4pt}, decorate, thick] (6.0,2.47) -- (6.0,1.98);
+  \node[note, anchor=west] at (3.0,-0.1) {};
+  \draw[ar, share] (3,2.3) -- (3,1.4);
+  \node[note, share] at (3.0,0.45) {strip of width $s(Q_i)-s(Q_{i+1})$: its light, $\tfrac12(F_i+F_{i+1})$ per unit width, goes to row $i{+}1$};
+\end{tikzpicture}
+\caption{The earlier model. The boundary between two rows (dashed, at rest) moves towards the fuller
+row by the difference of their shifts. The hatched strip changes sides, and the light that falls on it
+is collected by the emptier row.}
+\label{fig:boundary}
+\end{figure}
+
+\subsection{The shift law}
+
+The shift was fitted as
+\begin{equation}
+s(Q) \;=\; a\,\frac{Q}{65\kDN} \;+\; b\Bigl[-\ln\!\bigl(1-\rho_s u\bigr)-\rho_s u\Bigr],
+\qquad u=\frac{Q}{W},
+\label{eq:shift}
+\end{equation}
+with $a=0.023$, $b=0.208$, $\rho_s=0.843$. The logarithmic term starts with zero value and zero slope and
+grows steeply as the pixel approaches the level $W/\rho_s$. The shift is 0.011, 0.038, 0.094, 0.159 and
+0.233 pixels at 25, 50, 75, 90 and 100\% of the well (Fig.~\ref{fig:lineage}, left, black).
+
+\subsection{The wall, and what a full pixel passes on}
+
+Above the full well $W$ the excess is removed smoothly over 100\,DN:
+\begin{equation}
+E_i \;=\; 100\DN\cdot\mathrm{softplus}\!\left(\frac{Q_i-W_i}{100\DN}\right),
+\qquad Q_i \leftarrow Q_i - E_i .
+\label{eq:wall-old}
+\end{equation}
+A fraction $\kappa$ of $E_i$ is passed on along the column, with weights $w(d)$ at distance $d$: 0.975 to
+$d=1$, 0.019 to $d=2$, and a faint tail beyond. The rest is lost. Passing on is repeated 6 times per
+sub-step, so charge that lands in a full pixel is passed on again, with the same loss (``hop'').
+The fraction is one number for all pixels in this fit (\texttt{onekeep}). It grows once a pixel has
+spilled (\texttt{spillw}):
+\begin{equation}
+\kappa(C_i) \;=\; \kappa_0 + A_2\bigl(1-e^{-C_i/L_2}\bigr),
+\label{eq:kappa}
+\end{equation}
+where $C_i$ is the charge pixel $i$ has spilled so far. Fitted: $\kappa_0=0.42$, $A_2=+0.30$ (at its cap),
+$L_2=2.96\kDN$. The wall and its spill are drawn in Fig.~\ref{fig:wall}, which applies to both models.
+
+\subsection{Readout}
+
+The earlier model is already a forward model of the recorded counts (\texttt{fwd}):
+\begin{equation}
+X_i \;=\; L^{-1}(Q_i) \;+\; m_i\,\bigl[\text{capacitance}\bigr] \;+\; b_i ,
+\end{equation}
+with $L$ the fixed lamp curve. The capacitance term and the switch $m_i$ are as in the physical model
+(Eq.~\ref{eq:ipc}). Offsets: faint pixels have their own, brighter ones take the mean of their row
+parity. The wall is one shared level plus a per-pixel offset. There is a first-group factor per visit.
+Run: \texttt{pixel\_subpix.py flat noise off fwd onekeep fg offfaint toi spillw}, with the same 15
+training visits and the same objective as the physical model (Sec.~\ref{sec:fit}).
+
+%======================================================================
+\section{The physical model (\texttt{k1}; \texttt{f1} adds family offsets)}
+\label{sec:physical}
+
+\subsection{Contrast: the depletion a pixel has lost}
+
+The field that collects new charge weakens as the junction loses reverse bias. The physical model
+measures this by the fraction of the depletion region that is gone, from the pixel's converted counts
+$G(N)$:
+\begin{equation}
+c(N) \;=\; 1-\Bigl(1-\frac{G(N)}{V_0}\Bigr)^{p}, \qquad 0<p<1 .
+\label{eq:contrast}
+\end{equation}
+$V_0$ is the level, in recorded counts, where the depletion is gone. For an abrupt junction the depletion
+width goes as the square root of the bias, which is $p=\tfrac12$. The fit prefers $p\to0$, where the law
+becomes logarithmic (Fig.~\ref{fig:contrast}): $c\approx -p\ln(1-G/V_0)$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+  \draw[->] (0,0) -- (6.4,0) node[below left, note] {$G/V_0$};
+  \draw[->] (0,0) -- (0,4.3) node[above, note] {contrast $c$};
+  \foreach \t in {0,0.5,1} \draw (\t*6,0) -- (\t*6,-0.08) node[below, note] {\t};
+  \foreach \t in {0,0.5,1} \draw (0,\t*4) -- (-0.08,\t*4) node[left, note] {\t};
+  \draw[black!50, densely dashed] (6,0) -- (6,4);
+  \draw[thick, black!60, domain=0:0.999, samples=150] plot (\x*6, {4*(1-pow(1-\x,0.5))});
+  \draw[thick, share, domain=0:0.999, samples=200] plot (\x*6, {4*(1-pow(1-\x,0.1))});
+  \draw[thick, share, densely dotted, domain=0:0.93, samples=150] plot (\x*6, {4*(-0.1*ln(1-\x))});
+  \node[note, black!60, anchor=east] at (3.3,2.75) {$p=\tfrac12$ (abrupt junction)};
+  \node[note, share, anchor=west] at (0.3,3.75) {$p=0.10$ (fit \texttt{k1}, solid)\\and $-p\ln(1-G/V_0)$ (dotted)};
+  \draw[share, -{Stealth[length=1.5mm]}] (2.4,3.35) -- (5.0,0.9);
+  \end{scope}
+  % junction sketch
+  \begin{scope}[xshift=8.2cm]
+    \foreach \y/\d/\lab in {3.2/1.1/{little charge}, 1.6/0.6/{half full}, 0.0/0.15/{near $V_0$}}{
+      \fill[q1] (0,\y) rectangle (3,\y+1.2);
+      \fill[dep] (0.3,\y+1.2) rectangle (2.7,\y+1.2-\d);
+      \draw[black!50] (0.3,\y+1.2) rectangle (2.7,\y+1.2-\d);
+      \node[note, anchor=west] at (3.1,\y+0.6) {\lab};
+    }
+    \node[note] at (1.5,4.75) {depletion region (sand)};
+  \end{scope}
+\end{tikzpicture}
+\caption{Equation~\eqref{eq:contrast}. Left: the contrast against the converted counts, for the
+textbook square-root junction and for the fitted exponent. Small $p$ means almost nothing happens
+until the junction is nearly out of bias, and then a lot happens fast. Right: what $c$ measures, the
+part of the depletion region that is gone.}
+\label{fig:contrast}
+\end{figure}
+
+\subsection{Collection: neighbours take light in proportion to the contrast}
+
+A neighbour $j$ takes part of the new light of pixel $i$, in proportion to its weight and to how much
+less depleted it is:
+\begin{equation}
+u_{ij} = w_{ij}\,\pos{c_i-c_j}, \qquad U_i=\sum_j u_{ij}, \qquad
+T_{i\to j} = F_i\,\frac{u_{ij}}{1+U_i},
+\label{eq:transfer}
+\end{equation}
+\begin{equation}
+\frac{\dd N_i}{\dd t} \;=\; F_i - \sum_j T_{i\to j} + \sum_j T_{j\to i}.
+\label{eq:flow-new}
+\end{equation}
+Three properties follow from the construction:
+\begin{itemize}
+\item Nothing moves between equal pixels, so uniform lamp light measures the pure response.
+\item The fraction a pixel gives away, $U_i/(1+U_i)$, stays below 1.
+\item Charge is conserved.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % pixel i with neighbours above and below
+  \node[pix, fill=q2] (up) at (0,1.3) {$j$ above};
+  \node[pix, fill=q3] (c) at (0,0) {$i$};
+  \node[pix, fill=q2] (dn) at (0,-1.3) {$j$ below};
+  \node[pix, fill=q3] (l) at (-1.55,0) {};
+  \node[pix, fill=q3] (r) at (1.55,0) {};
+  \draw[ar=0.8pt, black!60] (0,3.0) -- (0,2.0) node[pos=0, above, note] {$F_i$};
+  \draw[ar=2.2pt, share] (c.north) -- (up.south);
+  \draw[ar=2.2pt, share] (c.south) -- (dn.south |- dn.north);
+  \draw[ar=0.5pt, share, densely dashed] (c.east) -- (r.west);
+  \node[note, share, anchor=west] at (0.15,0.72) {$T_{i\to j}$};
+  \node[note, anchor=north] at (0,-2.0) {fuller pixels are darker};
+  % split bar of F_i
+  \begin{scope}[xshift=3.8cm, yshift=-1.6cm]
+    \node[note, anchor=south west] at (0,3.3) {where the light $F_i$ goes ($U_i=0.4$)};
+    \fill[q3] (0,0) rectangle (1.2,2.857);
+    \draw (0,0) rectangle (1.2,2.857);
+    \fill[share!60] (2.6,0) rectangle (3.8,1.143);
+    \draw (2.6,0) rectangle (3.8,1.143);
+    \node[note, anchor=north] at (0.6,-0.1) {kept\\$\dfrac{1}{1+U_i}$};
+    \node[note, anchor=north] at (3.2,-0.1) {given away\\$\dfrac{U_i}{1+U_i}<1$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Equation~\eqref{eq:transfer}. Left: the new light of pixel $i$ goes partly to each neighbour
+that is less charged, in proportion to its weight times the contrast difference. The thick arrows
+are the strong vertical coupling; the thin dashed arrow is the barely used sideways coupling. Right:
+the normalisation splits $F_i$ into the part kept and the part given away (drawn for $U_i=0.4$). Even
+for a huge contrast, the pixel cannot give away more light than it receives.}
+\label{fig:transfer}
+\end{figure}
+
+\subsection{The weights}
+
+The weights are fitted directly (\texttt{kxy}): one number per nearest-neighbour direction, and $q$ for
+anything further away,
+\begin{equation}
+w(\Delta y,\Delta x) \;=\; k_y^{|\Delta y|}\,k_x^{|\Delta x|}\,q^{\,|\Delta y|+|\Delta x|-1}.
+\label{eq:weights}
+\end{equation}
+This replaced an exponential kernel, $\alpha\,e^{-\sqrt{(\Delta x/\ell_x)^2+(\Delta y/\ell_y)^2}}$, of
+which the data fixed only $\alpha e^{-1/\ell}$. Along that ridge the optimiser drove $\alpha$ to 650 in
+runs \texttt{c1} and \texttt{c2}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1.3cm,y=0.9cm]
+  \foreach \dy in {-2,...,2}{
+    \foreach \dx in {-1,0,1}{
+      \pgfmathsetmacro{\ady}{abs(\dy)} \pgfmathsetmacro{\adx}{abs(\dx)}
+      \ifnum\dy=0 \ifnum\dx=0
+        \node[pix, fill=q3] at (\dx,-\dy) {$i$};
+      \else
+        \node[pix, fill=white] at (\dx,-\dy) {\footnotesize $k_x$};
+      \fi\else
+        \node[pix, fill=white] at (\dx,-\dy) {};
+      \fi
+    }
+  }
+  \node[note] at (0,1) {$k_y$}; \node[note] at (0,-1) {$k_y$};
+  \node[note] at (0,2) {$k_y^2q$}; \node[note] at (0,-2) {$k_y^2q$};
+  \foreach \s in {-1,1}{\node[note] at (\s,1) {$k_yk_xq$}; \node[note] at (\s,-1) {$k_yk_xq$};
+                        \node[note] at (\s,2) {$k_y^2k_xq^2$}; \node[note] at (\s,-2) {$k_y^2k_xq^2$};}
+  \node[note, anchor=west] at (1.9,1.5) {\textbf{fit \texttt{k1}}};
+  \node[note, anchor=west] at (1.9,0.8) {$k_y=0.509$ (across the trace)};
+  \node[note, anchor=west] at (1.9,0.2) {$k_x=0.0023$ (along the dispersion)};
+  \node[note, anchor=west] at (1.9,-0.4) {$q=0.0006$};
+  \node[note, anchor=west] at (1.9,-1.1) {so only the two vertical\\neighbours take light};
+  \draw[->] (-1.9,-2.6) -- (-1.9,-1.7) node[left, note] {$y$};
+  \draw[->] (-1.9,-2.6) -- (-1.0,-2.6) node[below, note] {$x$};
+\end{tikzpicture}
+\caption{Equation~\eqref{eq:weights}: the 14 neighbours that can take light from pixel $i$, and their
+weights. Before a fill, light moves almost only across the trace.}
+\label{fig:weights}
+\end{figure}
+
+\subsection{The wall}
+
+As in the earlier model, with three changes:
+\begin{equation}
+E_i = 100\DN\cdot\mathrm{softplus}\!\left(\frac{N_i-W_i}{100\DN}\right),\qquad
+\rho(C_i) = \rho_0 + A_2\bigl(1-e^{-C_i/L_2}\bigr)\ \text{(shared by all pixels)}.
+\label{eq:wall}
+\end{equation}
+A fraction $\rho E_i$ is split among all 14 neighbours by a normalised kernel of its own: 0.20 to each
+vertical neighbour, 0.22 to each sideways one, 0.04 to each diagonal. Full neighbours receive it and
+pass it on again, with 6 passes per sub-step. The full well is $W_i = W_0 + 1\kDN\cdot w_{q,i}$, with a
+prior that keeps it near its starting level. Fitted: $\rho_0=0.51$, $A_2=+0.30$ (at its cap),
+$L_2=2.85\kDN$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % left: N(t) with softplus knee
+  \begin{scope}
+  \draw[->] (0,0) -- (5.2,0) node[below left, note] {time};
+  \draw[->] (0,0) -- (0,3.6) node[above, note] {charge $N_i$};
+  \draw[densely dashed, black!50] (0,2.6) -- (5,2.6) node[right, note] {$W_i$};
+  \draw[black!40, densely dotted, thick] (0,0) -- (3.9,3.5) node[above, note] {no wall};
+  \draw[thick, share, domain=0:2.889, samples=80]
+     plot (\x, {0.9*\x - 0.12*ln(1+exp((0.9*\x-2.6)/0.12))});
+  \draw[thick, share, domain=2.889:5, samples=40]
+     plot (\x, {2.6 - 0.12*ln(1+exp((2.6-0.9*\x)/0.12))});
+  \draw[decoration={brace,amplitude=4pt}, decorate, spill, thick] (3.6,2.65) -- (3.6,3.2);
+  \node[note, spill, anchor=west] at (3.65,2.95) {excess $E_i$};
+  \end{scope}
+  % right: where the excess goes, incl. a full neighbour
+  \begin{scope}[xshift=7.0cm, yshift=0.2cm]
+    \node[pix, fill=q2] (a) at (0,2.6) {};
+    \node[pix, fill=full, text=white] (b) at (0,1.6) {full $i$};
+    \node[pix, fill=q2] (c) at (0,0.6) {};
+    \node[pix, fill=full, text=white] (d) at (1.5,1.6) {full};
+    \node[pix, fill=q2] (e) at (1.5,2.6) {};
+    \node[pix, fill=q2] (f) at (1.5,0.6) {};
+    \draw[ar, spill] (b.north) -- (a.south);
+    \draw[ar, spill] (b.south) -- (c.north);
+    \draw[ar, spill] (b.east) -- (d.west);
+    \draw[ar, spill, densely dashed] (d.north) -- (e.south);
+    \draw[ar, spill, densely dashed] (d.south) -- (f.north);
+    \draw[ar, lost] (b.west) -- ++(-1.0,0) node[left, note, lost] {lost\\$(1-\rho)E_i$};
+    \node[note, spill, anchor=west] at (2.3,2.1) {passed on again\\(``hop''), with\\the same loss};
+    \node[note, spill, anchor=north] at (0.75,0.0) {passed on: $\rho E_i$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Equations~\eqref{eq:wall-old} and \eqref{eq:wall}. Left: the pixel's charge follows the light until
+it reaches its wall, then stays flat. The softplus makes the turn over 100\,DN. The excess $E_i$ (amber)
+is what the pixel cannot keep. Right: a fraction $\rho$ of it goes to the neighbours, and the rest is
+lost. A full neighbour does not keep what it receives: it passes it on again (dashed), losing
+$1-\rho$ of it once more.}
+\label{fig:wall}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[->] (0,0) -- (7.4,0);
+  \node[note] at (3.6,-0.75) {charge spilled since the fill, $C$ (kDN)};
+  \draw[->] (0,0) -- (0,3.4) node[above, note] {fraction passed on};
+  \foreach \t in {0,5,10,15} \draw (\t*0.47,0) -- (\t*0.47,-0.08) node[below, note] {\t};
+  \foreach \t in {0,0.5,1} \draw (0,\t*3) -- (-0.08,\t*3) node[left, note] {\t};
+  \draw[thick, black, domain=0:15, samples=100] plot (\x*0.47, {3*(0.423+0.300*(1-exp(-\x/2.963)))});
+  \draw[thick, share, domain=0:15, samples=100] plot (\x*0.47, {3*(0.513+0.299*(1-exp(-\x/2.853)))});
+  \draw[lost, densely dashed] (0,3) -- (7.05,3);
+  \node[note, anchor=west] at (2.4,1.85) {earlier model: $0.42+0.30(1-e^{-C/2.96})$};
+  \node[note, share, anchor=west] at (2.4,2.75) {physical \texttt{k1}: $0.51+0.30(1-e^{-C/2.85})$};
+\end{tikzpicture}
+\caption{Equations~\eqref{eq:kappa} and \eqref{eq:wall}: the fraction passed on grows once a pixel has
+spilled about 3\,kDN. A pixel that has just filled loses about half its excess. Once the spill has opened
+a path, about 80\% gets through. Both fits put $A_2$ at its cap of 0.3.}
+\label{fig:rho}
+\end{figure}
+
+\subsection{Readout}
+
+The charge is converted to counts by a free response, kept close to the lamp curve:
+\begin{equation}
+G(N) = N + \sum_{k=2}^{6} a_k H_k\!\left(\frac{2N}{70\kDN}-1\right),
+\label{eq:response}
+\end{equation}
+where the $H_k$ are Chebyshev polynomials with their value and slope at $N=0$ removed, so $G(0)=0$ and
+$G'(0)=1$. A prior keeps $G$ within about 300\,DN of the lamp curve, and monotonic. Then the
+capacitance between pixels is added, switched off for a full pixel (its node is clamped), and the
+offset:
+\begin{equation}
+X_i = G_i + m_i\bigl[\alpha_V(G_{\uparrow}+G_{\downarrow}-2G_i)+\alpha_H(G_{\leftarrow}+G_{\rightarrow}-2G_i)\bigr] + b_i,
+\qquad m_i=\sigma\!\left(\frac{W_i-N_i}{100\DN}-3\right),
+\label{eq:ipc}
+\end{equation}
+with $\alpha_V=0.0058$ and $\alpha_H=0.0068$ fixed.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[draw, rounded corners, note, minimum width=1.8cm, minimum height=1cm] (N) at (0,0) {charge\\$N_i$};
+  % response curve box
+  \begin{scope}[xshift=2.4cm, yshift=-1.0cm]
+    \draw[black!40] (0,0) rectangle (2.4,2);
+    \draw[black!50, densely dotted] (0,0) -- (2.4,2);
+    \draw[thick, share, domain=0:2.4, samples=60] plot (\x, {2*(\x/2.4) - 0.55*(\x/2.4)^2});
+    \node[note, anchor=north] at (1.2,0) {response $G(N)$};
+    \node[note, anchor=south] at (1.2,2) {fewer counts per electron\\as the junction fills};
+  \end{scope}
+  \draw[ar] (N.east) -- (2.35,0);
+  % IPC
+  \begin{scope}[xshift=7.6cm]
+    \node[pix, minimum width=0.8cm, minimum height=0.6cm, fill=q3] (ci) at (0,0) {$i$};
+    \node[pix, minimum width=0.8cm, minimum height=0.6cm, fill=q2] (cu) at (0,1.0) {};
+    \node[pix, minimum width=0.8cm, minimum height=0.6cm, fill=q2] (cd) at (0,-1.0) {};
+    \node[pix, minimum width=0.8cm, minimum height=0.6cm, fill=q2] (cl) at (-1.25,0) {};
+    \node[pix, minimum width=0.8cm, minimum height=0.6cm, fill=q2] (cr) at (1.25,0) {};
+    \draw[{Stealth[length=1.6mm]}-{Stealth[length=1.6mm]}, black!70] (cu) -- (ci) node[midway, right=1pt, note] {$\alpha_V$};
+    \draw[{Stealth[length=1.6mm]}-{Stealth[length=1.6mm]}, black!70] (cl) -- (ci) node[midway, below=1pt, note] {$\alpha_H$};
+    \node[note, anchor=north] at (0,-1.4) {voltage leaks between\\nodes; off if $i$ is full};
+  \end{scope}
+  \draw[ar] (4.85,0) -- (6.4,0);
+  \node[draw, rounded corners, note, minimum width=1.4cm, minimum height=1cm] (b) at (10.3,0) {$+\,b_i$};
+  \draw[ar] (8.65,0) -- (b.west);
+  \node[note, anchor=north] at (10.3,-0.6) {zero point};
+  \draw[ar] (b.east) -- ++(0.8,0) node[right, note] {$X_i$};
+\end{tikzpicture}
+\caption{Equations~\eqref{eq:response} and \eqref{eq:ipc}: from stored charge to recorded counts. The
+response belongs to the pixel alone. The capacitance couples a pixel's reading to its neighbours'
+voltages, but not when the pixel is full and its node is clamped. The offset is a constant per pixel,
+the same in every group.}
+\label{fig:readout}
+\end{figure}
+
+\subsection{The zero-point offset}
+
+In \texttt{k1}, as in the earlier model: faint pixels have their own offset per visit, and brighter ones
+take the mean of their row parity. In \texttt{f1}, one map is shared by a family of visits:
+\begin{equation}
+b_i^{(v)} \;=\; M_{\phi(v)}(i) \;+\; c^{(v)}_{\mathrm{parity}(i)},
+\label{eq:offset}
+\end{equation}
+where $\phi(v)$ is the family of visit $v$. The map $M$ has one number per pixel, the same in every visit
+of the family and in every group. On top of it, each visit has one level for odd rows and one for even
+rows, solved in closed form from the faint pixels. The families come from ramp intercepts away from the
+trace, which repeat to about 5\,DN between visits of a family. Lamps and darks did not reproduce that
+pattern.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \f/\lab/\n/\x in {0/{TRAPPIST-1 family}/9/0, 1/{WASP family}/3/5.2, 2/{TOI-4010 family}/3/9.6}{
+    \node[draw, fill=q1, rounded corners, note, minimum width=2.6cm, minimum height=0.9cm] (m\f) at (\x,0) {map $M_{\f}$\\(one per pixel)};
+    \node[note, anchor=south] at (\x,0.55) {\textbf{\lab}};
+  }
+  \foreach \k in {0,...,4} \node[draw, fill=white, note, minimum width=0.55cm, minimum height=0.45cm] (v0\k) at (-1.2+0.6*\k,-1.5) {};
+  \foreach \k in {0,...,2} \node[draw, fill=white, note, minimum width=0.55cm, minimum height=0.45cm] (v1\k) at (4.6+0.6*\k,-1.5) {};
+  \foreach \k in {0,...,2} \node[draw, fill=white, note, minimum width=0.55cm, minimum height=0.45cm] (v2\k) at (9.0+0.6*\k,-1.5) {};
+  \foreach \k in {0,...,4} \draw[ar=0.6pt, black!60] (m0.south) -- (v0\k.north);
+  \foreach \k in {0,...,2} \draw[ar=0.6pt, black!60] (m1.south) -- (v1\k.north);
+  \foreach \k in {0,...,2} \draw[ar=0.6pt, black!60] (m2.south) -- (v2\k.north);
+  \node[note, anchor=north] at (4.8,-1.9) {each visit (box) takes its family's map, plus one level for odd rows and one for even rows};
+\end{tikzpicture}
+\caption{Equation~\eqref{eq:offset}. The visits of a family share one offset map. The same pixel is
+seen in visits of very different brightness, so a shared map can be told apart from physics that
+scales with the light (the first-group deficit, the sharing curvature). That works only if the
+brightness really differs across the family.}
+\label{fig:offset}
+\end{figure}
+
+\subsection{First group and time steps}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[->] (0,0) -- (11.5,0) node[below left, note] {time};
+  \draw[very thick, lost] (0,-0.2) -- (0,0.4);
+  \node[note, lost, anchor=east] at (-0.1,0.2) {reset};
+  \fill[q3] (0,0.05) rectangle (1.95,0.3);
+  \node[note] at (0.98,0.6) {group 1};
+  \node[note, anchor=north] at (0.98,-0.6) {lasts $f\times$ a group};
+  \foreach \g in {2,...,5}{ \fill[q2] ({2.0+(\g-2)*2.2},0.05) rectangle ({4.15+(\g-2)*2.2},0.3);
+     \node[note] at ({3.1+(\g-2)*2.2},0.6) {group \g}; }
+  \foreach \s in {0,...,5} \draw[black!50] ({2.0+\s*0.366},0.05) -- ({2.0+\s*0.366},-0.12);
+  \node[note, anchor=north] at (3.1,-0.2) {6 sub-steps per group};
+\end{tikzpicture}
+\caption{Each group is integrated in 6 sub-steps (Eqs.~\ref{eq:flow-old}, \ref{eq:flow-new}, and the
+wall after each sub-step). Group~1 collects a fraction $f$ of a group's light, with one $f$ per visit
+(0.97--1.00). This is the light-proportional deficit of the first read.}
+\label{fig:groups}
+\end{figure}
+
+%======================================================================
+\section{The direct connection, term by term}
+\label{sec:connection}
+
+\subsection{Sharing: the moving boundary is the weak-transfer limit of the contrast law}
+
+Take two neighbours with $c_i>c_j$. The physical model's net flow from $i$ to $j$ is
+\begin{equation}
+T_{i\to j}-T_{j\to i} \;=\; w_{ij}\,(c_i-c_j)\,\frac{F_i}{1+U_i},
+\end{equation}
+and the earlier model's is Eq.~\eqref{eq:flow-old},
+$J_{i\to j}=\bigl[s(Q_i)-s(Q_j)\bigr]\tfrac12(F_i+F_j)$. They are the same expression after three steps
+(Fig.~\ref{fig:limits}):
+\begin{enumerate}
+\item \textbf{Weak transfer}, $U_i\ll1$: drop the normalisation, $1+U_i\to1$.
+\item \textbf{Mean light}: the strip carries the light of both pixels, $F_i\to\tfrac12(F_i+F_j)$. The code
+has this as an option (\texttt{mean}).
+\item \textbf{One column}: $k_x=q=0$, and identify
+\begin{equation}
+\boxed{\;s(Q)\;\equiv\;k_y\,c\bigl(G(N)\bigr)\;}
+\label{eq:identity}
+\end{equation}
+\end{enumerate}
+So the boundary moves by an amount proportional to the depletion the pixel has lost.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm, box/.style={draw, rounded corners, align=center, font=\small, minimum width=4.6cm, minimum height=1.5cm}, stp/.style={draw, rounded corners, fill=white, font=\footnotesize, align=center, minimum height=0.9cm}]
+  \node[box, fill=share!10] (phys) at (0,0) {\textbf{physical model}\\$T_{i\to j}=F_i\,\dfrac{w_{ij}\pos{c_i-c_j}}{1+U_i}$\\2-D, light of the source};
+  \node[stp] (s1) at (4.6,0) {(1) weak transfer\\$1+U_i\to1$};
+  \node[stp] (s2) at (8.2,0) {(2) mean light\\$F_i\to\tfrac12(F_i+F_j)$};
+  \node[stp] (s3) at (8.2,-2.0) {(3) one column\\$k_x=q=0$, $k_y c\equiv s$};
+  \node[box, fill=q1] (old) at (3.2,-2.0) {\textbf{moving boundaries}\\$J_{i\to j}=[s_i-s_j]\,\tfrac12(F_i+F_j)$\\1-D, mean light};
+  \draw[ar] (phys) -- (s1);
+  \draw[ar] (s1) -- (s2);
+  \draw[ar] (s2) -- (s3);
+  \draw[ar] (s3) -- (old);
+\end{tikzpicture}
+\caption{The three limits that turn the physical model's transfer into the moving-boundary transfer.}
+\label{fig:limits}
+\end{figure}
+
+\paragraph{The two fitted laws agree} (Fig.~\ref{fig:lineage}, left; Table~\ref{tab:laws}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+fraction of the well & 25\% & 50\% & 75\% & 90\% & 100\% \\
+\midrule
+earlier model, $s(Q)$ (pixels) & 0.011 & 0.038 & 0.094 & 0.159 & 0.233 \\
+physical \texttt{k1}, $k_y\,c(G(N))$ & 0.017 & 0.039 & 0.072 & 0.109 & 0.179 \\
+physical \texttt{p3}, electron contrast & 0.011 & 0.022 & 0.032 & 0.039 & 0.043 \\
+\bottomrule
+\end{tabular}
+\caption{The quantity that moves light to a neighbour, at five fractions of the full well.}
+\label{tab:laws}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_lineage.png}
+\caption{Left: the boundary shift $s(Q)$ of the earlier model (black), and $k_y\,c(G(N))$ of the
+physical model (\texttt{k1}, solid blue; \texttt{p3}'s electron contrast, dashed). Right: the fraction a
+full pixel passes on, against the charge it has spilled. Both models share one value across pixels,
+and both fitted it freely.}
+\label{fig:lineage}
+\end{figure}
+
+\paragraph{The remaining factors almost cancel.} Take the hand-over from row 15 to row 14, where row 14
+receives about 40\% of row 15's light.
+\begin{itemize}
+\item \textbf{Earlier model:} it moves $s\cdot\tfrac12(1+0.4)F_{15}=0.7\,s\,F_{15}$.
+\item \textbf{Physical model:} it moves $k_yc\,F_{15}/(1+U)$, with $U\approx2k_yc$ (two vertical
+neighbours), up to 0.36.
+\end{itemize}
+Near full well that gives $0.233\times0.7=0.16$ against $0.179/1.36=0.13$ of the core's light.
+
+\paragraph{Why the shapes match.} For small $p$, Eq.~\eqref{eq:contrast} becomes
+$c\approx-p\ln(1-G/V_0)$, the same family as the earlier model's $-\ln(1-\rho_su)$. Driving $p$ to its
+lower limit (0.10), the fit of \texttt{k1} rediscovered the earlier logarithmic law from a different
+starting point. This also explains two things:
+\begin{itemize}
+\item \textbf{Why $p$ sits at its limit:} for small $p$ the data fix only the product $k_yp\approx0.051$.
+\item \textbf{Why \texttt{p3} failed:} its electron contrast is linear in $N$, too weak near full well
+by a factor 4--5. That is what pinned its $\alpha$ at the limit.
+\end{itemize}
+
+\subsection{The wall: the same mechanism}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+ & earlier (\texttt{flatW}) & physical (\texttt{k1}) \\
+\midrule
+excess above the wall & softplus over 100\,DN, removed & the same \\
+fraction passed on & shared, $\kappa_0=0.42$ & shared, $\rho_0=0.51$ \\
+growth after the fill & $+0.30(1-e^{-C/2.96\kDN})$, cap reached & $+0.30(1-e^{-C/2.85\kDN})$, cap reached \\
+where it goes & along the column: 0.975 at $d=1$ & 2-D: 0.41 vertical, 0.44 sideways, 0.15 diagonal \\
+full neighbours & take it in and pass it on (6 passes) & the same (\texttt{hop}) \\
+full well & $W_0+2\kDN\,h_W+1\kDN\,w_{q,i}$ & $W_0+1\kDN\,w_{q,i}$ \\
+\bottomrule
+\end{tabular}
+\caption{The wall in the two models.}
+\end{table}
+
+The growth term was fitted twice, from different starting points, and came out the same: $+0.30$ over
+about 3\,kDN of spilled charge. Both fits sit at the cap of 0.3, so the cap should be lifted. The starting
+fraction differs, 0.42 against 0.51, because the physical model also sends 44\% of the spill sideways.
+That sideways share is weakly constrained: in the core, the sideways neighbours are usually full at the
+same time.
+
+\subsection{The readout: fixed versus free response}
+
+Both are forward models of the recorded counts, with the same capacitance (off for full pixels),
+offsets and first-group factor. The only difference is the response. The earlier model uses the fixed
+inverse lamp curve $L^{-1}$. The physical model uses $G(N)$, free within about 300\,DN of it. In
+\texttt{k1}, $G$ moved by $-145$\,DN at 10\,kDN and $-680$\,DN at 60\,kDN.
+
+\subsection{What has no counterpart}
+
+\begin{itemize}
+\item \textbf{Physical model only:}
+  \begin{itemize}
+  \item the normalisation $1/(1+U)$;
+  \item sideways and diagonal weights ($k_x=0.002$ before the fill, so in practice only the spill
+  kernel uses them);
+  \item the free response;
+  \item family offset maps (\texttt{f1}).
+  \end{itemize}
+\item \textbf{Earlier model only:} a sub-pixel version in which the light in the moving strip comes from
+a fitted profile across rows (not used in \texttt{flatW}).
+\end{itemize}
+
+%======================================================================
+\section{The fit}
+\label{sec:fit}
+
+\paragraph{Objective.} For every visit, pixel and group, the miss in the counts \emph{gained} per group
+is taken in units of its noise and passed through a pseudo-Huber loss (Fig.~\ref{fig:objective}):
+\begin{equation}
+r=\frac{\Delta X_{\rm model}-\Delta X_{\rm data}}{\sigma},\qquad
+\mathcal{L}=\sum H^2\Bigl(\sqrt{1+(r/H)^2}-1\Bigr),\quad H=4,
+\label{eq:loss}
+\end{equation}
+\begin{equation}
+\sigma^2=(3\DN)^2+\frac{\pi/2}{200}\left(\frac{\Delta X}{g}+2\,\mathrm{RN}^2\right),\qquad g=1.4\,e/\mathrm{DN},\ \mathrm{RN}=7.1\DN .
+\label{eq:noise}
+\end{equation}
+The second term of $\sigma^2$ is the noise of a median of 200 integrations. Using gains rather than
+counts means the offset enters only group 1.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+    \draw[->] (0,0) -- (5.6,0);
+    \node[note, anchor=west] at (5.65,0) {group};
+    \draw[->] (0,0) -- (0,3.2);
+    \node[note, anchor=south west] at (-0.3,3.25) {counts gained $\Delta X$: data (grey), model (blue)};
+    \foreach \g/\d/\m in {1/2.2/2.15, 2/2.35/2.3, 3/2.5/2.6, 4/2.7/2.55, 5/2.9/2.95}{
+      \fill[q2] (\g-0.35,0) rectangle (\g,\d);
+      \fill[share!50] (\g,0) rectangle (\g+0.35,\m);
+      \node[note, below] at (\g,0) {\g};
+    }
+  \end{scope}
+  \begin{scope}[xshift=10.2cm]
+    \draw[->] (-3.2,0) -- (3.3,0);
+    \node[note, anchor=north] at (0,-0.15) {$r$ (noise units)};
+    \draw[->] (0,0) -- (0,3.2);
+    \node[note, anchor=south] at (0,3.25) {loss per value};
+    \draw[thick, black!40, domain=-2.5:2.5, samples=60] plot (\x, {0.45*\x*\x});
+    \draw[thick, share, domain=-3.2:3.2, samples=80] plot (\x, {0.9*(sqrt(1+\x*\x)-1)});
+    \node[note, black!50, anchor=east] at (-1.6,2.9) {quadratic};
+    \node[note, share, anchor=west] at (1.0,2.5) {pseudo-Huber:\\linear beyond $|r|\approx H$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Equations~\eqref{eq:loss} and \eqref{eq:noise}. The fit compares the counts each group adds, not
+the cumulative counts, each in units of its own noise. Large misses count linearly, not quadratically,
+so a few badly modelled pixel-groups cannot dominate.}
+\label{fig:objective}
+\end{figure}
+
+\paragraph{Priors.}
+\begin{itemize}
+\item Response: within 300\,DN of the lamp curve, and monotonic.
+\item Walls: near their starting level.
+\item First-group factor: 1\% per unit.
+\item Family maps (\texttt{f1}): 20\,DN.
+\end{itemize}
+
+\paragraph{Training.} About 9{,}250 numbers: 15 shared, plus walls (576), light (576 per visit) and the
+first-group factor per visit. \texttt{f1} adds $3\times576$ map values. The optimiser is L-BFGS-B,
+run for 2500 iterations. The gradient is computed one visit at a time; one graph for all 15 visits
+froze the 8\,GB machine.
+
+\paragraph{Held out.} All shared numbers stay fixed. Only the light, the walls of pixels with a plateau,
+the first group and the offsets are fitted.
+
+%======================================================================
+\section{Where the two models stand}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccccc}
+\toprule
+median miss per group (DN) & 1--5\,kDN & 5--20 & 20--40 & 40--53 & next to full & full \\
+\midrule
+WASP-39, earlier \texttt{flatW} & 3 & 55 & 215 & 263 & 296 & 36 \\
+WASP-39, physical \texttt{p3} & 10 & 73 & 93 & 370 & 481 & 26 \\
+WASP-39, physical \texttt{k1} & 10 & 64 & 267 & 300 & 272 & 21 \\
+WASP-39, physical \texttt{f1} & 11 & 58 & 253 & 293 & 319 & 20 \\
+\midrule
+TRAPPIST-1 new, earlier \texttt{flatW} & 2 & 14 & 22 & 56 & 85 & 54 \\
+TRAPPIST-1 new, physical \texttt{k1} & 2 & 17 & 31 & 77 & 104 & 20 \\
+TRAPPIST-1 new, physical \texttt{f1} & 3 & 19 & 37 & 88 & 126 & 21 \\
+TRAPPIST-1 new, CRDS (kept groups) & 7 & 145 & 200 & 362 & discarded & discarded \\
+\bottomrule
+\end{tabular}
+\caption{Held-out visits, median miss of the counts gained per group, by the class of the pixel's
+counts. Training loss with the same 15 visits and objective: 494k (earlier model), 500k (\texttt{k1}),
+536k (\texttt{f1}; fewer offset freedoms by construction).}
+\label{tab:standings}
+\end{table}
+
+\subsection{Where we started}
+
+The diagnostic that started this line of work is Fig.~\ref{fig:orig}: the recorded counts against the
+counts a linear detector would have recorded (fitted light $\times$ time), for the brightest pixel of
+WASP-39 and its neighbours.
+\begin{itemize}
+\item \textbf{The core} (middle row) bends far below the curve that a non-linearity alone predicts
+(orange dashed), then stops at the wall.
+\item \textbf{The rows above and below} bend \emph{above} the straight line. Their extra counts are the
+core's light, which no per-pixel curve can give them.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{../pixel/linear_vs_observed_wasp39_wall_w1.png}
+\caption{The original plot (earlier wall fit, \texttt{wall\_w1}): WASP-39, brightest pixel (row 15,
+column 108) and neighbours. Observed against linear counts, with the linear line, the curve alone and
+the model.}
+\label{fig:orig}
+\end{figure}
+
+\subsection{WASP-39, held out}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{../pixel/linobs_subpix_flatW_wasp39.png}
+\caption{Earlier model (\texttt{flatW}), WASP-39 held out: observed against linear counts for the
+brightest pixel and its neighbours. ``Curve only'' is the fixed lamp curve, drawn up to the wall.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{../pixel/linobs_phys_k1_wasp39.png}
+\caption{Physical model (\texttt{k1}), the same pixels. ``Curve only'' is the fitted response $G$, drawn
+up to the wall.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[height=0.86\textheight]{../pixel/compare_flatW_phys_k1_w39.png}
+\caption{WASP-39 held out, rows 13--17 (down) and columns 100, 108, 116 (across): data, earlier model
+(blue) and \texttt{k1} (orange dashed); below each panel, model minus data. In row 14, \texttt{k1} is
+closer in column 100 and further in column 108. In rows 13 and 16 at group 5 (after the fill), both
+miss by up to 2\,kDN.}
+\end{figure}
+
+\subsection{TRAPPIST-1, never trained}
+
+This visit mostly tests the regime before the fill, like WASP-39's groups 1--3: only 3 core pixels reach
+a plateau, at groups 4--5. The core bends below the curve and the neighbours climb above the line, as
+for WASP-39 but milder.
+\begin{itemize}
+\item \textbf{Both models follow both.} The earlier model is somewhat closer in every class except
+full pixels (Table~\ref{tab:standings}). Pixel by pixel, the two trade places.
+\item \textbf{The straight-line treatments do not.} CRDS and the per-pixel lamp curve, each fitted with
+straight lines through the kept groups, leave the same $\pm100$--250\,DN bow.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{../pixel/linobs_subpix_t1flatW_trappist1new.png}
+\caption{Earlier model on the never-trained TRAPPIST-1 visit: observed against linear counts, brightest
+pixel (row 15, column 110) and neighbours.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{../pixel/linobs_phys_t1k1_trappist1new.png}
+\caption{Physical model (\texttt{k1}), the same pixels.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[height=0.86\textheight]{../pixel/compare_t1flatW_phys_t1k1_trappist1new.png}
+\caption{TRAPPIST-1, never trained, rows 13--17 (down) and columns 100, 110, 120 (across): data, earlier
+model (blue) and \texttt{k1} (orange dashed); below each panel, model minus data.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[height=0.86\textheight]{../pixel/crds_vs_t1k1.png}
+\caption{TRAPPIST-1, rows 13--17 and columns 96--120: data, \texttt{k1} (blue), CRDS (orange dashed;
+kept groups only, with the discarded groups shaded) and the per-pixel lamp curve with the same line fit
+(green dotted); below each panel, model minus data.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[height=0.86\textheight]{../pixel/crds_vs_t1k1w_4col.png}
+\caption{The same comparison at 0.75, 2.2, 3.2 and 4.3\,\textmu m. Here \texttt{k1} was applied to all
+reduced columns, in blocks of 36.}
+\end{figure}
+
+%======================================================================
+\section{Open points}
+
+\begin{itemize}
+\item \textbf{The exponent $p$ sits at its lower limit.} Per Sec.~\ref{sec:connection}, the data want the
+logarithmic law itself. The next step is $c=-\ln(1-G/V_0)$, with $k_y$ as the only amplitude.
+\item \textbf{The growth of the passed-on fraction is at its cap (0.3) in both models.} The cap should be
+lifted.
+\item \textbf{The onset of the fill is the largest remaining miss in both models.} That is groups 4--5 of
+WASP-39, and the TRAPPIST-1 core at 1.32\,\textmu m.
+  \begin{itemize}
+  \item \textbf{WASP-39:} neither model is better everywhere. Next to full pixels the earlier model
+  misses by 296\,DN, against 272--481 for the physical versions. At 20--40\,kDN it misses by 215,
+  against 93--267.
+  \item \textbf{TRAPPIST-1 (never trained):} the earlier model is ahead, 14/22/56/85\,DN against
+  17/31/77/104 for \texttt{k1} from 5\,kDN to next-to-full. The physical model is better only on full
+  pixels, 20 against 54\,DN.
+  \end{itemize}
+\item \textbf{So far the physical model reproduces the earlier one rather than improving on it}
+(Sec.~\ref{sec:connection} explains why they converge). The candidates for what the earlier model
+still does better:
+  \begin{itemize}
+  \item light-weighted transfer, the mean of the two pixels (\texttt{mean});
+  \item the quadratic start of $s(Q)$;
+  \item the fixed lamp response.
+  \end{itemize}
+\item \textbf{The offset.} Away from the trace, the \texttt{f1} maps are bias: they match the ramp
+intercepts to 7--8\,DN ($r=0.73$, 0.93, 0.61 for the TRAPPIST-1, WASP and TOI-4010 families). In the core
+they did not separate.
+  \begin{itemize}
+  \item The TRAPPIST-1 and WASP maps stayed at $0\pm1$\,DN along row 15.
+  \item The TOI-4010 map took $+90$ to $+210$\,DN, because its three visits are too alike in brightness
+  to tell bias from physics.
+  \item Held out, \texttt{f1} is slightly worse than \texttt{k1}. The faint pixels no longer absorb part of
+  their group-1 miss into a free offset, so that miss is now visible.
+  \end{itemize}
+\end{itemize}
+
+\end{document}

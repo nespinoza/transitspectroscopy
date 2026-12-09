@@ -1,0 +1,26 @@
+FLAT5 2024 jw06647001001_01202_00001.fits: rate median 150, 99th pct 416 DN/group; lit pixels 4258; level at read 110 median 16487, max 46879 DN; integration start offsets [25.12 25.12 25.12 25.12 25.12 25.12 25.12 25.12 25.12] s
+FLAT5 2025 jw09275001001_01202_00001.fits: rate median 149, 99th pct 415 DN/group; lit pixels 4250; level at read 110 median 16343, max 54343 DN; integration start offsets [25.13 25.13 25.13 25.13 25.13 25.13 25.13 25.13 25.13] s
+FLAT5 2026 jw12554001001_01202_00001.fits: rate median 150, 99th pct 415 DN/group; lit pixels 4246; level at read 110 median 16442, max 46937 DN; integration start offsets [25.13 25.13 25.13 25.13 25.13 25.13 25.13 25.13 25.13] s
+FLAT4 2022-04-21 (01123): rate median 10673, 99th pct 24964, max 25958 DN/group; lit 4757; cadence 0.699 s; int-1 gain / median 1.0005, ints 2-5 [1.0001 1.0002 1.0005 1.0001]
+FLAT4 2022-08-05 (01486): rate median 10544, 99th pct 24953, max 25860 DN/group; lit 4756; cadence 0.699 s; int-1 gain / median 1.0000, ints 2-5 [1.0001 1.0001 1.     0.9998]
+FLAT4 2023-07-25 (04458): rate median 10558, 99th pct 24960, max 25750 DN/group; lit 4751; cadence 0.699 s; int-1 gain / median 0.9999, ints 2-5 [0.9997 0.9995 0.9997 0.9995]
+FLAT4 2024-08-06 (06647): rate median 10651, 99th pct 24984, max 25752 DN/group; lit 4750; cadence 0.699 s; int-1 gain / median 1.0002, ints 2-5 [0.9996 0.9999 0.9999 0.9997]
+FLAT4 2025-08-31 (09275): rate median 10518, 99th pct 24951, max 25720 DN/group; lit 4745; cadence 0.699 s; int-1 gain / median 1.0001, ints 2-5 [0.9996 0.9998 0.9998 0.9996]
+FLAT4 2026-08-10 (12554): rate median 10640, 99th pct 24920, max 25737 DN/group; lit 4749; cadence 0.699 s; int-1 gain / median 1.0000, ints 2-5 [0.9997 0.9997 0.9998 0.9996]
+star TRAPPIST-1 1331 o001: 524 blocks of 20 integrations, cadence 1.378 s; gain-2 rate median 99 (unsaturated lit), max 16221 DN/group; 78 pixels above 30 kDN at read 5; max level 56536
+FLAT5 2024: mean gain per integration / last-5 mean: [0.9987 1.0003 0.9999 0.9998 1.     0.9999 1.0001 1.     1.     1.    ]
+   class 40-140: int 1 gain 2,5,12,42 / late [1.0535 1.0441 1.0508 1.0337]; ints 2-10 [1.0618 1.049  1.039  1.033 ]; level at reads 2,5,12,42,110 [ 178  441 1055 3684 9499]
+   class 140-250: int 1 gain 2,5,12,42 / late [1.0861 1.088  1.0628 1.051 ]; ints 2-10 [1.1018 1.0902 1.0716 1.0456]; level at reads 2,5,12,42,110 [  327   826  1964  6805 17381]
+   class 250-600: int 1 gain 2,5,12,42 / late [1.2433 1.2263 1.2052 1.1345]; ints 2-10 [1.2596 1.2362 1.2126 1.1333]; level at reads 2,5,12,42,110 [  823  2124  5136 17522 42424]
+FLAT5 2025: mean gain per integration / last-5 mean: [0.9984 0.9996 0.9998 0.9999 0.9998 1.     0.9998 1.     0.9999 1.0003]
+   class 40-140: int 1 gain 2,5,12,42 / late [1.0291 1.032  1.053  1.035 ]; ints 2-10 [1.0608 1.0506 1.0392 1.0292]; level at reads 2,5,12,42,110 [ 177  451 1077 3756 9686]
+   class 140-250: int 1 gain 2,5,12,42 / late [1.0806 1.0926 1.0678 1.0301]; ints 2-10 [1.1056 1.0878 1.0774 1.048 ]; level at reads 2,5,12,42,110 [  325   822  1970  6834 17424]
+   class 250-600: int 1 gain 2,5,12,42 / late [1.236  1.2298 1.2069 1.1331]; ints 2-10 [1.256  1.2336 1.211  1.1316]; level at reads 2,5,12,42,110 [  816  2113  5118 17459 42342]
+FLAT5 2026: mean gain per integration / last-5 mean: [0.9986 0.9996 0.9998 1.0001 0.9999 1.0002 1.     0.9999 1.     0.9999]
+   class 40-140: int 1 gain 2,5,12,42 / late [1.0421 1.0466 1.0541 1.0224]; ints 2-10 [1.0697 1.0449 1.038  1.0243]; level at reads 2,5,12,42,110 [ 176  440 1060 3687 9553]
+   class 140-250: int 1 gain 2,5,12,42 / late [1.0873 1.0875 1.0825 1.048 ]; ints 2-10 [1.1069 1.0873 1.0764 1.047 ]; level at reads 2,5,12,42,110 [  327   820  1969  6812 17413]
+   class 250-600: int 1 gain 2,5,12,42 / late [1.2393 1.2201 1.2109 1.1314]; ints 2-10 [1.26   1.2348 1.2116 1.1316]; level at reads 2,5,12,42,110 [  816  2118  5124 17529 42427]
+star class 20-400: n 2942, levels reads 1-5 [ 64 127 191 254 317], gains 2-5 rel (all blocks) [0.9992 0.9992 0.9998 1.0014], block 1 [1.001  0.9977 0.9991 1.0023]
+star class 400-2000: n 614, levels reads 1-5 [ 719 1437 2158 2879 3618], gains 2-5 rel (all blocks) [1.001  0.9995 0.9994 0.9991], block 1 [1.0003 0.9991 0.9994 0.999 ]
+star class 2000-8000: n 197, levels reads 1-5 [ 2652  5303  7967 10642 13467], gains 2-5 rel (all blocks) [1.0153 1.003  0.9936 0.9845], block 1 [1.016  1.002  0.9938 0.9843]
+star white light X2-X1: first 5 ints / median [1.002  1.0027 0.9992 1.0016 1.0011]; curvature first 5 [0.9989 0.9995 1.0013 0.9985 1.0004]

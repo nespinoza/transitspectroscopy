@@ -1,0 +1,1286 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref,caption,float,enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\captionsetup{font=small,labelfont=bf}
+\definecolor{share}{HTML}{0072B2}
+\definecolor{spill}{HTML}{C27A00}
+\definecolor{lost}{HTML}{B23A2E}
+\definecolor{q1}{HTML}{E3E8EF}
+\definecolor{q2}{HTML}{C4CFDD}
+\definecolor{q3}{HTML}{94A6BE}
+\definecolor{full}{HTML}{5F7491}
+\definecolor{dep}{HTML}{F2D9A6}
+\newcommand{\kDN}{\ensuremath{\,\mathrm{kDN}}}
+\newcommand{\DN}{\ensuremath{\,\mathrm{DN}}}
+\newcommand{\pos}[1]{\left[#1\right]_{+}}
+\tikzset{
+  pix/.style={draw=black!45, minimum width=1.25cm, minimum height=0.85cm, inner sep=0},
+  ar/.style={-{Stealth[length=2.2mm]}, line width=#1},
+  ar/.default=1.2pt,
+  note/.style={font=\footnotesize, align=center},
+}
+
+\title{What happens in a NIRSpec PRISM pixel when the spectrum is bright:\\
+the physical model of the ramps, from intuition to equations}
+\author{Working notes (\texttt{pixel\_phys.py}, run \texttt{D1}; figures by \texttt{model\_doc\_plots.py})}
+\date{25 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The JWST pipeline treats detector ``non-linearity'' as a correction applied to each pixel on its own: a
+polynomial turns the recorded counts into counts proportional to the light, and groups beyond a
+saturation threshold are thrown away. For the bright, narrow PRISM spectra of TRAPPIST-1 and WASP-39
+that picture breaks down. The physics that makes a pixel non-linear also changes \emph{where} the light
+that falls on it is collected. Once a pixel is full, the charge it cannot keep goes to its neighbours.
+This note explains, starting from the physics, the forward model we fit to the ramps instead. It builds
+the equations term by term and says which regions of the detector each term is tested on. It then
+compares the model with the CRDS correction and with a correction built only from the in-flight lamp
+ramps, on two visits never used in training. It then tests the model where it matters for a transit
+depth: on real transits, which dim every pixel by the same fraction. Before a pixel fills, every group gives
+the same depth to the level of the errors (tens of ppm) on the four TRAPPIST-1 visits of program 1331.
+Once group 1, which carries the bias level, is left out of the reference, every cut up to 53--55\kDN\
+is unbiased within 20\,ppm on those visits. Pixel by pixel, the change of migration between transit and out
+of transit matches the model up to the fill within 1--3$\sigma$. The held-out visit (o013) is $+40$ to
+$+67$\,ppm off for any cut above 43\kDN, $2\sigma$ from 1331, for reasons still open. Columns next to a
+block of full columns miss sideways charge. The in-flight lamps show the same migration above 30\kDN,
+and recalibrating the response on the transits does not help. It ends with what is still missing and
+what could fix it, starting with o013 and those edge columns.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{What ``non-linearity'' is}
+\label{sec:nonlin}
+
+\subsection{A pixel is a capacitor that is being discharged}
+
+Each pixel of the H2RG detector is a photodiode: a p--n junction held at a reverse bias of a few hundred
+millivolts at the start of each integration (the \emph{reset}). Around the junction is a
+\emph{depletion region}, a layer emptied of free charge, with an electric field across it. When a photon
+is absorbed, the electron--hole pair it makes is pulled apart by that field. One carrier is collected on
+the junction, and the bias drops a little. The readout circuit measures the voltage of the junction
+non-destructively, again and again during the integration. Each measurement, averaged over a few frames,
+is a \emph{group}, and the sequence of groups is the \emph{ramp}. The recorded counts (DN) are that voltage
+change, digitised.
+
+If every collected electron changed the voltage by the same amount, the ramp would be a straight line
+whose slope is the light. It is not, for one simple reason. \textbf{The junction's capacitance is not
+constant.} As charge accumulates, the reverse bias drops and the depletion region gets thinner. A
+thinner depletion layer is a larger capacitance, so each new electron moves the voltage less. The ramp
+bends down: recorded counts fall below the line, by about 5\% at 20\kDN\ and 15\% at 60\kDN\ for these
+pixels (Sec.~\ref{sec:response}).
+
+\subsection{What the pipeline does with it}
+
+The pipeline step \texttt{linearity} applies a polynomial, measured on flat-field ramps (one per pixel),
+that maps recorded counts to ``linear'' counts. The step \texttt{saturation} flags every group whose raw
+counts exceed a per-pixel threshold, together with all later groups. By default it also flags the eight
+neighbours, to protect against charge that leaks out of a full pixel. A straight line is then fitted
+through the surviving linearised groups, and its slope is taken to be the light.
+
+Three assumptions are built into this:
+\begin{enumerate}[nosep]
+\item each pixel collects exactly the light that falls on it, at every level of charge;
+\item the bend of the ramp belongs to the pixel alone, and is the same for every illumination pattern;
+\item nothing happens to a pixel that is not itself flagged.
+\end{enumerate}
+For a bright spectrum only about three pixels wide, none of these holds. The same physics breaks all three.
+
+\subsection{Why the same physics also moves charge}
+
+The depletion region is also what \emph{collects} the light. Photons are absorbed throughout the
+detector layer, and most of the charge is made below the depletion regions, in a layer with almost no
+field. From there it diffuses until a field catches it. The pixel that catches it is decided by the fields
+near the boundary between pixels. A fuller pixel has a thinner depletion region and a weaker field, so
+charge made near its edge is more likely to drift into the emptier neighbour
+(Fig.~\ref{fig:picture}). Charge already stored never moves; only \emph{new} light changes destination.
+This is the ``brighter-fatter'' effect familiar from CCDs and from H2RG imaging. In a spectrum
+three pixels wide it moves several kDN per group between rows.
+
+When a pixel reaches the bottom of its bias, it has no field left: it is \emph{full}. Light keeps
+arriving, and the charge it makes must go somewhere. Part of it reaches the neighbours and part is lost
+(recombined). A full neighbour cannot keep it either and passes it on again. The recorded level of a full
+pixel stays flat, at a level fixed by the clamped junction, not by the light.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \fill[q1] (0,0) rectangle (12,2.2);
+  \node[note, anchor=west] at (0.1,0.25) {absorbing layer (little field)};
+  \foreach \x/\d/\lab/\q in {0/1.6/{row 14: emptier}/q1, 4/0.75/{row 15: fuller}/q3, 8/1.6/{row 16: emptier}/q1}{
+    \fill[dep] (\x+0.3,2.2) rectangle (\x+3.7,2.2-\d);
+    \draw[black!50] (\x+0.3,2.2) rectangle (\x+3.7,2.2-\d);
+    \fill[\q] (\x+0.9,2.2) rectangle (\x+3.1,2.6);
+    \draw[black!60] (\x+0.9,2.2) rectangle (\x+3.1,2.6);
+    \node[note] at (\x+2,2.95) {\lab};
+  }
+  \node[note] at (6,1.75) {thin depletion:\\weak field};
+  \node[note] at (2,1.25) {thick depletion};
+  \foreach \x in {4,8} \draw[densely dashed, black!50] (\x,0) -- (\x,2.2);
+  \foreach \x in {1,2,3,5,6,7,9,10,11} \draw[ar=0.8pt, black!60] (\x,-0.9) -- (\x,-0.1);
+  \node[note, anchor=west] at (12.1,-0.5) {light};
+  \draw[ar, share] (4.4,0.4) .. controls (4.0,0.8) .. (3.3,1.1);
+  \draw[ar, share] (7.6,0.4) .. controls (8.0,0.8) .. (8.7,1.1);
+  \draw[ar, black!70] (6,0.4) -- (6,1.35);
+  \node[note, share, anchor=north] at (4.0,-1.0) {taken by the neighbour};
+  \node[note, share, anchor=north] at (8.0,-1.0) {taken by the neighbour};
+\end{tikzpicture}
+\caption{Cross-section across the trace, three rows. The depletion region (sand) of each pixel thins as
+it stores charge (grey box above, darker is fuller). Charge made near the edge of the fuller pixel is
+swept into the emptier neighbours (blue). The fuller pixel still collects what is made under its centre
+(black).}
+\label{fig:picture}
+\end{figure}
+
+So in a bright spectrum, the bend of a ramp is a mix of four things:
+\begin{enumerate}[nosep]
+\item the pixel's own capacitance (the classical non-linearity, a property of the pixel);
+\item light it loses to, or gains from, its neighbours as their fields change (a property of the
+\emph{pattern} of light);
+\item charge spilled into it by full neighbours (a property of the pattern \emph{and} of time);
+\item small couplings in the readout: the capacitance between neighbouring nodes, and a fixed zero point.
+\end{enumerate}
+A per-pixel polynomial can describe only the first. Applied to a pixel next to the core of the trace, it
+fits the other three with the wrong functional form. The error goes straight into the slope, and so into
+the measured light and the transit depth.
+
+\paragraph{The goal.} A forward model: a set of equations that takes the light falling on each pixel and
+predicts the recorded ramp of every pixel of the patch \emph{together}, through those four mechanisms.
+The light per pixel is then a fitted parameter, free of the detector. Everything else is shared by all
+pixels and all visits, and is learned from many visits of different brightness.
+
+%======================================================================
+\section{The data and the regions we test}
+\label{sec:data}
+
+\paragraph{Ramps.} NIRSpec PRISM, SUB512 subarray, NRSRAPID. Short ramps (3--17 groups; 5 for both test
+visits) keep the core of bright stars below saturation for a few groups. The spectrum runs along columns
+(dispersion), and the trace is about three rows wide (rows 14--16). We model a patch of 16 rows (8--23)
+by 36 columns (90--125). There the trace is brightest and saturates first. For each visit we use the median ramp over its integrations out of transit,
+after removing the superbias and the background measured in rows away from the trace.
+
+\paragraph{Training and testing.} The shared parameters are fitted on 15 visits of ten stars (four
+TRAPPIST-1 visits, HATS-72, TOI-3714, TOI-3984, Kepler-51, LP~791-18, a visit labelled \texttt{ph2a},
+WASP-6, WASP-19, and three of TOI-4010). They range from just reaching saturation to filling the core
+in two groups. Two visits are never used in training:
+\begin{itemize}[nosep]
+\item \textbf{WASP-39} (2022): the brightest case. Row 15 is full by group 3, and rows 14 and 16 fill
+late in the ramp. This is the proof-of-concept visit, with an independent SOSS spectrum as the truth.
+\item \textbf{TRAPPIST-1, jw09256 o013}: the science target. Only the brightest pixels of row 15 fill,
+in group 4--5, and rows 14 and 16 stay below 32\kDN. It is the regime of WASP-39's first three groups.
+\end{itemize}
+On a test visit, the shared parameters are frozen. Only the light of each pixel, the full well of pixels
+that show a plateau, and the length of the first group are fitted (Sec.~\ref{sec:fit}).
+
+\paragraph{Regions.} Errors are reported as the median absolute miss of the \emph{counts gained per
+group} (the difference between successive groups, which carries the shape of the ramp), in DN and in
+units of the expected noise. They are reported for six classes of pixel-group, defined by the recorded
+counts of that group and whether a neighbour is full:
+
+\begin{center}
+\begin{tabular}{p{0.36\linewidth}p{0.56\linewidth}}
+\toprule
+class & what it tests \\
+\midrule
+quiet, 1--5\kDN & the faint wings: offsets, noise level, nothing else should matter\\
+5--20\kDN & early sharing, the start of the response bend\\
+20--40\kDN & sharing at full strength, the response\\
+40--53\kDN & a pixel close to full: the response near the bottom of the bias, and the fill onset\\
+next to a full pixel ($<40\kDN$, neighbour $>53\kDN$) & the spill: charge passed on by a full pixel\\
+full, $>53\kDN$ & the recorded level of a clamped pixel (the ``wall'')\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%======================================================================
+\section{The model, term by term}
+\label{sec:model}
+
+\paragraph{Notation.} $i,j$ label pixels. Offsets $(\Delta y,\Delta x)$ count rows ($y$, across the trace)
+and columns ($x$, along the dispersion). $F_i$ is the light per group that would land in pixel $i$ if
+nothing moved, in lamp-linearised DN with the gain fixed to 1. $N_i(t)$ is the charge the pixel holds, in
+the same units. $t$ is time in groups. Each group is integrated in 6 equal sub-steps, and every term
+below acts in every sub-step. $X_i(g)$ is the recorded count at the end of group $g$.
+
+The chain from light to counts is:
+\begin{center}
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.35cm, box/.style={draw, rounded corners, note, minimum height=0.95cm, text width=2.0cm}]
+  \node[box] (L) {light $F_i$\\(fitted per pixel)};
+  \node[box, right=of L] (S) {collection:\\sharing (\S\ref{sec:share})};
+  \node[box, right=of S] (W) {full well, spill\\(\S\ref{sec:wall})};
+  \node[box, right=of W] (G) {response $G(N)$\\(\S\ref{sec:response})};
+  \node[box, right=of G] (I) {inter-pixel\\capacitance (\S\ref{sec:ipc})};
+  \node[box, right=of I] (B) {offset $b_i$\\(\S\ref{sec:offset})};
+  \foreach \a/\b in {L/S,S/W,W/G,G/I,I/B} \draw[ar=0.9pt] (\a) -- (\b);
+  \draw[ar=0.9pt, share, densely dashed] (G.north) .. controls +(0,0.9) and +(0,0.9) .. (S.north)
+     node[midway, above, note] {how full a pixel is decides where new light goes};
+\end{tikzpicture}}
+\end{center}
+The first three stages move \emph{charge}, and charge is conserved except where it is explicitly lost
+at the wall. The last three turn charge into a reading and conserve nothing. The dashed arrow is the
+heart of the model: the same quantity that bends the response, the depletion a pixel has lost, also
+steers collection.
+
+%----------------------------------------------------------------------
+\subsection{The response: from charge to counts}
+\label{sec:response}
+
+\emph{Intuition.} This is the classical non-linearity, a pixel's own capacitance. It is the only term the
+pipeline has. We keep it, but measure it where it can be measured cleanly: on the in-flight lamp ramps.
+These illuminate the detector smoothly, so neighbours are at nearly the same charge and nothing moves
+between them.
+
+\emph{Equation.} The recorded counts produced by a charge $N$ are
+\begin{equation}
+G(N) = N + \sum_{k=2}^{6} a_k\,H_k\!\left(\frac{2N}{70\kDN}-1\right),
+\qquad H_k(x) = T_k(x) - T_k(-1) - T_k'(-1)(x+1),
+\label{eq:response}
+\end{equation}
+where $T_k$ are Chebyshev polynomials. Removing the value and slope at $x=-1$ makes $G(0)=0$ and
+$G'(0)=1$: the gain is absorbed into the units. The coefficients $a_k$ are fitted jointly on all lit
+pixels of three lamp epochs, with every pixel's light free (\texttt{lamp\_G\_fit.py}). They are then
+\textbf{fixed} in the science fit (option \texttt{glamp}). $G(N)-N$ is $-0.27$, $-1.04$, $-2.28$,
+$-3.98$, $-6.19$ and $-9.04\kDN$ at $N = 10$, 20, 30, 40, 50 and 60\kDN. The lamps reach about 50\kDN;
+beyond that, $G$ is an extrapolation.
+
+\emph{One curve for every pixel.} Measured directly on the lamp ramps, the pixel-to-pixel spread of the
+slope that repeats between epochs is only 0.1--0.4\%. Larger apparent spreads came from fitting each
+pixel's own polynomial and are artefacts of that fit. So the model uses one $G$. The CRDS and lamp
+comparators of Sec.~\ref{sec:compare} do carry per-pixel terms.
+
+%----------------------------------------------------------------------
+\subsection{How full a pixel is: the contrast}
+\label{sec:contrast}
+
+\emph{Intuition.} What decides where new charge goes is how much of its field a pixel has lost compared
+with its neighbour. Near an empty junction, losing a little bias barely changes the collecting volume.
+Near a full one, the last few kDN take away what is left of the field. So we want a measure that is flat
+at first and diverges at full well.
+
+\emph{Equation.} With $u_i = G(N_i)/V_0$ the fraction of the bias used up ($V_0$ fitted, 55.9\kDN\ in
+counts),
+\begin{equation}
+c_i = -\ln(1-u_i) - u_i .
+\label{eq:contrast}
+\end{equation}
+For small $u$, $c\approx u^2/2$ (a quadratic start). As $u\to1$, $c\to\infty$ logarithmically. The
+logarithm is the limit of a family $1-(1-u)^p$ that a free exponent $p$ ran to (the limit
+$p\to0$). The quadratic start, subtracting $u$, is the form the earlier moving-boundary model found
+independently (option \texttt{cquad}).
+
+%----------------------------------------------------------------------
+\subsection{Collection: where the dividing line between two pixels sits}
+\label{sec:share}
+
+\paragraph{The picture.} Most of the charge is made \emph{below} the depletion regions, in a layer with
+almost no field (Fig.~\ref{fig:picture}). There it wanders by diffusion until it reaches some pixel's
+depletion region, and that pixel keeps it. So each pixel is like a drainage basin: charge made anywhere
+in its area flows to its junction. Between two neighbouring pixels there is a \emph{dividing line}, a
+watershed. When the two pixels are equally full, it sits on the geometric boundary, by symmetry. When
+pixel $i$ has lost more of its field than its neighbour $j$, $j$'s field reaches further, and the dividing
+line moves \emph{into} $i$. Light falling between the old line and the new one, a thin strip of $i$'s area,
+now drains to $j$ (Fig.~\ref{fig:strip}, left). Charge already stored does not move. Only newly made charge
+changes destination, and the line keeps moving as the pixels fill.
+
+The collection term therefore answers two questions, one after the other:
+\begin{enumerate}[nosep]
+\item \emph{How far does the dividing line move?} That is the width $\omega_{ij}$ of the strip, as a fraction
+of a pixel (Eq.~\ref{eq:share}).
+\item \emph{How much light falls in that strip?} That is the transfer $T_{ij}$. It is not simply
+$\omega_{ij}F_i$, because the light is not uniform inside the pixel (Eq.~\ref{eq:strip}).
+\end{enumerate}
+
+\paragraph{Step 1: how far the line moves.} The push towards neighbour $j$ grows with how much more field
+$i$ has lost than $j$:
+\begin{equation}
+s_{ij} = w_{ij}\,\pos{c_i - c_j},\qquad
+\omega_{ij} = P_{ij} = \frac{s_{ij}}{1+\sum_k s_{ik}} .
+\label{eq:share}
+\end{equation}
+\begin{itemize}[nosep]
+\item $c$ is the contrast of Sec.~\ref{sec:contrast}. The bracket $[\,\cdot\,]_+$ keeps only positive
+differences. If $j$ is the fuller one, the line moves into $j$ instead, and that transfer is counted from
+$j$'s side as $P_{ji}$.
+\item The weight $w_{ij}$ says how strongly a given contrast moves the line towards that neighbour:
+\begin{equation}
+w(\Delta y,\Delta x) = k_x^{|\Delta x|}\,k_y^{|\Delta y|}\,q^{|\Delta x|+|\Delta y|-1},
+\label{eq:weights}
+\end{equation}
+so the nearest vertical neighbour has $k_y$, the sideways one $k_x$, the diagonal $k_xk_yq$, and two rows
+away $k_y^2q$.
+\item The denominator is a competition. Pixel $i$'s own field counts 1 and each neighbour bids $s_{ij}$;
+$j$ gets its share of the total. For small pushes $\omega\approx s$, so the line moves in proportion to the
+contrast. For an enormous push the strips given away approach the whole pixel but never exceed it
+($\sum_j\omega_{ij}<1$). That is what stops the model from moving more light than exists, whatever the
+contrast.
+\end{itemize}
+How far the line actually moves, with the fitted $k_y$ and $V_0$, for a pixel whose vertical neighbours
+hold 40\% of its charge (a typical core-to-wing ratio):
+\begin{center}
+\begin{tabular}{lrrrrrr}
+\toprule
+charge of pixel $i$ (kDN) & 20 & 30 & 40 & 50 & 60 & 64\\
+bias used up, $u_i$ & 0.34 & 0.50 & 0.64 & 0.78 & 0.91 & 0.96\\
+contrast $c_i$ & 0.075 & 0.19 & 0.39 & 0.75 & 1.52 & 2.23\\
+strip width $\omega$ towards each neighbour & 0.005 & 0.013 & 0.026 & 0.048 & 0.091 & 0.125\\
+\bottomrule
+\end{tabular}
+\end{center}
+The line moves by at most an eighth of a pixel, and only close to full well. Below about 20\kDN\ almost
+nothing moves: that is the quadratic start of the contrast.
+
+\paragraph{Step 2: how much light falls in the strip.} If the light were spread evenly over pixel $i$, the
+strip would hold $\omega F_i$. We use exactly that for sideways and diagonal neighbours, because along the
+dispersion the spectrum changes little from one pixel to the next. \emph{Across} rows it is far from even.
+The trace is a peak two to three pixels wide, and a one-pixel average hides a steep slope. In WASP-39, group
+1, rows 14, 15 and 16 record 10.2, 24.9 and 3.3\kDN. The strip of row 15 on the row-16 side sits on the
+faint flank of the peak and holds clearly less than the pixel average.
+
+We do not know the light inside a pixel; we only know three pixel averages. The simplest smooth curve
+consistent with them is a parabola whose average over each of the three pixels equals the measured value.
+This is the same ``area-preserving'' reconstruction used by piecewise-parabolic schemes in hydrodynamics
+codes. Let $s$ be the position inside pixel $i$ in pixel units, from $-\frac12$ (the edge towards the row
+below) to $+\frac12$ (the edge towards the row above). Imposing the three averages fixes the three
+coefficients:
+\begin{equation}
+f(s) = F_i + a_1\,s + a_2\left(s^2-\tfrac{1}{12}\right),\qquad
+a_1=\tfrac{1}{2}(F_{\uparrow}-F_{\downarrow}),\quad a_2=\tfrac{1}{2}(F_{\uparrow}+F_{\downarrow})-F_i .
+\label{eq:profile}
+\end{equation}
+\begin{itemize}[nosep]
+\item $a_1$ is the \emph{slope} of the light across the pixel: half the difference between its two
+neighbours.
+\item $a_2$ is the \emph{curvature}. It is negative at a peak, where the core is brighter than the mean of
+its neighbours, and positive in a valley.
+\item $\frac1{12}$ is the average of $s^2$ over the pixel. Subtracting it makes the curvature term average
+to zero, so the pixel keeps its measured average $F_i$.
+\end{itemize}
+
+The light in the strip next to the upper neighbour is the integral of $f$ from $\frac12-\omega$ to
+$\frac12$; for the lower neighbour the slope term changes sign. The three terms of the result each mean
+something simple:
+\begin{equation}
+T_{ij} \;=\; \underbrace{F_i\,\omega}_{\text{even light}}
+\;+\; \underbrace{\Delta y\,a_1\,\tfrac{1}{2}\bigl(\omega-\omega^2\bigr)}_{\text{slope}\,\times\,\omega\,\times\,\text{mean } s \text{ in the strip}}
+\;+\; \underbrace{a_2\left(\tfrac{\omega}{6}-\tfrac{\omega^2}{2}+\tfrac{\omega^3}{3}\right)}_{\text{curvature}\,\times\,\omega\,\times\,(\text{mean } s^2 \text{ in the strip}-\frac1{12})},
+\label{eq:strip}
+\end{equation}
+clipped at zero. The strip's centre lies at $s=\frac12-\frac{\omega}{2}$, so the slope raises or lowers its
+light by $a_1(\frac12-\frac\omega2)$ per unit width, which gives the second term. The mean of $s^2$ over the
+strip is $\frac14-\frac\omega2+\frac{\omega^2}3$; less the pixel's mean $\frac1{12}$, times $\omega$, that is
+the third term. So the polynomial in $\omega$ is nothing more than \emph{width $\times$ light at the place
+where the strip is}. Two limits make this concrete:
+\begin{itemize}[nosep]
+\item \emph{A thin strip}, the real case ($\omega\le0.12$ above): $T\approx\omega\,f(\pm\frac12) =
+\omega\,(F_i\pm\frac{a_1}2+\frac{a_2}6)$, the light at the edge times the width.
+\item \emph{The whole pixel}, $\omega=1$: the slope and curvature terms vanish and $T=F_i$. Handing over the
+entire pixel hands over its average.
+\end{itemize}
+In the WASP-39 example, the parabola peaks at $s=-0.09$: the centre of the trace sits slightly towards row
+14. The light at row 15's edge facing row 14 is 23.6\kDN, and at the edge facing row 16 it is 20.2\kDN,
+against a pixel average of 24.9\kDN. So for a thin strip, the core gives row 14 about 5\% less light than
+the even-light guess, and row 16 about 19\% less. That asymmetry comes from the measured profile, with no
+fitted parameter. Without it, a single sharing strength would have to compromise between the bright side
+and the faint side of the trace. The clip at zero matters only in the faint wings, where a parabola through
+a bright neighbour and a dark one can dip below zero at an edge.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % left: dividing lines move into the fuller pixel
+  \begin{scope}
+    \foreach \x/\q/\lab in {0/q1/{row 14}, 2.2/q3/{row 15 (fuller)}, 4.4/q1/{row 16}}{
+      \fill[\q] (\x,0) rectangle (\x+2.2,1.6);
+      \draw[black!45] (\x,0) rectangle (\x+2.2,1.6);
+      \node[note, anchor=north] at (\x+1.1,-0.05) {\lab};
+    }
+    \fill[share!35] (2.2,0) rectangle (2.62,1.6);
+    \fill[share!35] (3.98,0) rectangle (4.4,1.6);
+    \draw[share, very thick] (2.62,0) -- (2.62,1.6);
+    \draw[share, very thick] (3.98,0) -- (3.98,1.6);
+    \draw[black!60, densely dashed] (2.2,-0.15) -- (2.2,1.75);
+    \draw[black!60, densely dashed] (4.4,-0.15) -- (4.4,1.75);
+    \draw[ar=0.9pt, share] (2.45,1.9) -- (1.7,1.9);
+    \draw[ar=0.9pt, share] (4.15,1.9) -- (4.9,1.9);
+    \node[note, share, anchor=south] at (2.0,2.0) {drains to 14};
+    \node[note, share, anchor=south] at (4.6,2.0) {drains to 16};
+    \draw[decoration={brace,amplitude=3pt,mirror}, decorate] (3.98,-0.55) -- (4.4,-0.55);
+    \node[note, anchor=north] at (4.19,-0.65) {$\omega$};
+    \node[note, anchor=north] at (3.3,-1.15) {dashed: geometric boundary; blue: dividing line now};
+  \end{scope}
+  % right: light profile across the three rows, parabola inside row 15
+  \begin{scope}[xshift=7.4cm]
+    \draw[->] (0,0) -- (6.9,0);
+    \node[note, anchor=north] at (3.3,-0.45) {position across the trace (rows)};
+    \draw[->] (0,0) -- (0,3.3) node[above, note] {light (kDN/group)};
+    \draw[black!55, thick] (0,1.117) -- (2.2,1.117);
+    \draw[black!55, thick] (2.2,2.740) -- (4.4,2.740);
+    \draw[black!55, thick] (4.4,0.365) -- (6.6,0.365);
+    \node[note, anchor=south] at (1.1,1.117) {10.2};
+    \node[note, anchor=south] at (5.5,0.365) {3.3};
+    \node[note, anchor=east] at (0,2.740) {24.9};
+    \draw[black!30, densely dotted] (0,2.740) -- (2.2,2.740);
+    \fill[share!35] (2.2,0) -- plot[domain=-0.5:-0.3, samples=20] ({2.2*\x+3.3}, {0.11*(26.4246-3.415*\x-18.175*\x*\x)}) -- (2.64,0) -- cycle;
+    \fill[share!35] (3.96,0) -- plot[domain=0.3:0.5, samples=20] ({2.2*\x+3.3}, {0.11*(26.4246-3.415*\x-18.175*\x*\x)}) -- (4.4,0) -- cycle;
+    \draw[share, very thick, domain=-0.5:0.5, samples=60] plot ({2.2*\x+3.3}, {0.11*(26.4246-3.415*\x-18.175*\x*\x)});
+    \foreach \x in {2.2,4.4} \draw[black!40, densely dashed] (\x,0) -- (\x,3.1);
+    \node[note, anchor=north] at (1.1,-0.05) {row 14};
+    \node[note, anchor=north] at (3.3,-0.05) {row 15};
+    \node[note, anchor=north] at (5.5,-0.05) {row 16};
+    \node[note, share, anchor=east] at (2.15,2.45) {edge 23.6};
+    \node[note, share, anchor=west] at (4.45,2.05) {edge 20.2};
+  \end{scope}
+\end{tikzpicture}
+\caption{The collection term in two steps. Left: as row 15 fills, its dividing lines with rows 14 and 16 move
+into it by $\omega$ (Eq.~\ref{eq:share}), and the light falling in the shaded strips is collected by the
+neighbours. Right: how much light those strips hold. Grey: the pixel averages of WASP-39, group 1. Blue: the
+parabola inside row 15 that reproduces all three averages (Eq.~\ref{eq:profile}). The shaded areas are the
+transfers $T$ (Eq.~\ref{eq:strip}), drawn with $\omega=0.2$ for visibility. The strip on the faint side
+(row 16) holds less light than the one on the bright side.}
+\label{fig:strip}
+\end{figure}
+
+\paragraph{Step 3: the bookkeeping.} What pixel $i$ gives away and what it receives:
+\begin{equation}
+\frac{\mathrm{d}N_i}{\mathrm{d}t}\bigg|_{\text{collection}} = F_i - \sum_j T_{ij} + \sum_j T_{ji},
+\label{eq:flow}
+\end{equation}
+with $T_{ij}$ from Eq.~\eqref{eq:strip} for vertical neighbours and $\omega_{ij}F_i$ for the others. Every
+DN given by one pixel is received by another, so collection conserves charge exactly. The term is evaluated
+in every sub-step with the current charges, so the dividing lines follow the pixels as they fill.
+
+\paragraph{What is assumed.} Three things:
+\begin{itemize}[nosep]
+\item The line moves in proportion to the \emph{difference} of contrast, through one shared law for all
+pixels.
+\item The light inside a pixel is the smoothest curve that matches its neighbours. The true profile across
+rows, set by the optics, may be sharper than a parabola.
+\item The strip is the same at all depths. In reality the watershed probably bends with depth, and charge
+made deep in the detector diffuses further.
+\end{itemize}
+Each could be refined; none has been tested against the data yet.
+
+\paragraph{Fitted.} $k_y = 0.079$, $k_x = 0.0001$, $q = 0.003$. In practice, sharing happens between
+neighbouring rows only. Along the dispersion, neighbouring pixels have nearly the same charge, so the
+contrast between them is small. The fit also finds no use for a sideways weight (see
+Sec.~\ref{sec:future}, item~6).
+
+%----------------------------------------------------------------------
+\subsection{Charge set free above a core that has lost its field (option \texttt{diff}, new in \texttt{D1})}
+\label{sec:diff}
+
+\emph{Intuition.} When the core row has lost most of its depletion, some of the charge made under it is
+not caught by any nearby field. It diffuses along the column, and the first pixel it reaches that still
+has field catches part of it. Full rows have no field and are transparent. So once rows 14 and 15 are both
+full, charge from the core could reach row 13 or 17. Such a term could explain the misses two rows from
+the core (Sec.~\ref{sec:results}).
+
+\emph{Equation.} A fraction $\beta c_i F_i$ of the light of pixel $i$ is set free, half going up the
+column and half down. Walking outwards, each pixel catches a fraction $\kappa(1-u_j)$ of what reaches it,
+up to four rows. What is not caught returns to pixel $i$:
+\begin{equation}
+r_0 = \tfrac12\beta c_i F_i,\qquad
+\text{caught at } i\pm d:\ \kappa\,(1-u_{i\pm d})\,r_{d-1},\qquad
+r_d = r_{d-1}\bigl[1-\kappa(1-u_{i\pm d})\bigr],\quad d=1..4 .
+\label{eq:diff}
+\end{equation}
+
+\emph{Fitted.} $\beta = 0.0056$ and $\kappa = 0.965$, so almost everything is caught by the very next
+row. In empty rows, the fraction caught at 1, 2, 3 and 4 rows per unit contrast is $2.7\times10^{-3}$,
+$10^{-4}$, 0 and 0. \textbf{The fit turned the term into extra nearest-row sharing.} The far reach we
+hoped for is not what the data ask for (Sec.~\ref{sec:future}). The fit stopped at its limit of 2500
+iterations, with the loss still decreasing slowly.
+
+%----------------------------------------------------------------------
+\subsection{The full well, and where the excess goes}
+\label{sec:wall}
+
+\emph{Intuition.} At the bottom of its bias, a pixel stops keeping charge. Whatever it receives, from its
+own light or from neighbours, is the excess. Part of the excess is \emph{passed on} to the neighbours and
+the rest is lost. A full neighbour passes on what it receives in turn, losing the same fraction again
+(``hops''). A pixel that has just filled loses about half its excess. Once it has spilled a few kDN, a
+path is open and about 80\% gets through.
+
+\emph{Equation.} After every sub-step, in six passes,
+\begin{equation}
+E_i = 100\DN\cdot\mathrm{softplus}\!\left(\frac{N_i-W_i}{100\DN}\right),\qquad
+N_i \leftarrow N_i - E_i,\qquad C_i \leftarrow C_i+E_i,
+\label{eq:wall}
+\end{equation}
+\begin{equation}
+\begin{gathered}
+\rho(C_i) = \rho_0 + A_2\left(1-e^{-C_i/L_2}\right),\qquad
+N_j \leftarrow N_j + \rho(C_i)\,E_i\,\frac{v_{j-i}}{\sum_k v_k},\\
+v(\Delta y,\Delta x)=\exp\!\left(-\sqrt{(\Delta x/l_{x,s})^2+(\Delta y/l_{y,s})^2}\right).
+\end{gathered}
+\label{eq:spill}
+\end{equation}
+Here $C_i$ is the charge spilled since the pixel filled, and the remaining $(1-\rho)E_i$ is lost. Each
+pixel has its own full well, $W_i = W_0 + 1\kDN\cdot w_i$ (the median is 66.3\kDN\ of lamp-linearised
+charge). The softplus turns the ramp over in about 100\DN.
+
+\emph{Fitted.} $\rho_0 = 0.49$, $A_2 = 0.30$ (at its cap), $L_2 = 2.3\kDN$. The spill kernel sends 0.26
+of what is passed on to each sideways neighbour, 0.17 to each vertical one, 0.03 to each diagonal and
+0.002 two rows away. Spill, unlike sharing, goes mostly \emph{along} the row. By the last group of WASP-39,
+9\% of all the light in the patch has been lost.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+  \draw[->] (0,0) -- (5.2,0) node[below left, note] {time};
+  \draw[->] (0,0) -- (0,3.6) node[above, note] {charge $N_i$};
+  \draw[densely dashed, black!50] (0,2.6) -- (5,2.6) node[right, note] {$W_i$};
+  \draw[black!40, densely dotted, thick] (0,0) -- (3.9,3.5) node[above, note] {no wall};
+  \draw[thick, share, domain=0:2.889, samples=80]
+     plot (\x, {0.9*\x - 0.12*ln(1+exp((0.9*\x-2.6)/0.12))});
+  \draw[thick, share, domain=2.889:5, samples=40]
+     plot (\x, {2.6 - 0.12*ln(1+exp((2.6-0.9*\x)/0.12))});
+  \draw[decoration={brace,amplitude=4pt}, decorate, spill, thick] (3.6,2.65) -- (3.6,3.2);
+  \node[note, spill, anchor=west] at (3.65,2.95) {excess $E_i$};
+  \end{scope}
+  \begin{scope}[xshift=7.0cm, yshift=0.2cm]
+    \node[pix, fill=q2] (a) at (0,2.6) {};
+    \node[pix, fill=full, text=white] (b) at (0,1.6) {full $i$};
+    \node[pix, fill=q2] (c) at (0,0.6) {};
+    \node[pix, fill=full, text=white] (d) at (1.5,1.6) {full};
+    \node[pix, fill=q2] (e) at (1.5,2.6) {};
+    \node[pix, fill=q2] (f) at (1.5,0.6) {};
+    \draw[ar, spill] (b.north) -- (a.south);
+    \draw[ar, spill] (b.south) -- (c.north);
+    \draw[ar, spill] (b.east) -- (d.west);
+    \draw[ar, spill, densely dashed] (d.north) -- (e.south);
+    \draw[ar, spill, densely dashed] (d.south) -- (f.north);
+    \draw[ar, lost] (b.west) -- ++(-1.0,0) node[left, note, lost] {lost\\$(1-\rho)E_i$};
+    \node[note, spill, anchor=west] at (2.3,2.1) {passed on again\\(``hop''), with\\the same loss};
+    \node[note, spill, anchor=north] at (0.75,0.0) {passed on: $\rho E_i$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Eqs.~\eqref{eq:wall}--\eqref{eq:spill}. Left: the charge follows the light until the full well
+$W_i$, then stays flat. Right: a fraction $\rho$ of the excess goes to the neighbours and the rest is lost.
+A full neighbour passes it on again.}
+\label{fig:wall}
+\end{figure}
+
+%----------------------------------------------------------------------
+\subsection{Inter-pixel capacitance}
+\label{sec:ipc}
+
+\emph{Intuition.} Each node is coupled capacitively to its four neighbours, so a small fraction of a
+neighbour's voltage appears in its reading. No charge moves. A full pixel's node is clamped and does not
+take part.
+
+\emph{Equation.}
+\begin{equation}
+X_i' = G_i + m_i\Bigl[\alpha_V\bigl(G_{\uparrow}+G_{\downarrow}-2G_i\bigr)+\alpha_H\bigl(G_{\leftarrow}+G_{\rightarrow}-2G_i\bigr)\Bigr],
+\qquad m_i = \sigma\!\left(\frac{W_i-N_i}{100\DN}-3\right),
+\label{eq:ipc}
+\end{equation}
+with $G_i=G(N_i)$, and $\alpha_V = 0.0058$, $\alpha_H = 0.0068$ fixed from measurements.
+
+%----------------------------------------------------------------------
+\subsection{Zero point and first group}
+\label{sec:offset}
+
+$X_i = X_i' + b_i$. The offset $b_i$ is the same in every group. It is solved in closed form, with a
+15\DN\ prior, for pixels below 5\kDN\ in group 1. Brighter pixels take the mean offset of their row
+parity, because there the offset is degenerate with the light. Group 1 collects a fraction $f$ of a
+group's light, fitted per visit (0.98--1.01). This is the light-proportional deficit of the first read.
+
+%----------------------------------------------------------------------
+\subsection{The fit}
+\label{sec:fit}
+
+\paragraph{Objective.} The data are the counts gained per group, $\Delta X_i(g)=X_i(g)-X_i(g-1)$. Their
+noise is that of a median over 200 integrations,
+$\sigma^2 = 3^2 + \frac{\pi}{2}\frac{1}{200}\bigl(\Delta X/g_e + 2\sigma_{\rm read}^2\bigr)$. A floor
+of 3\DN\ accounts for what the model cannot be expected to reproduce. The misfit is a pseudo-Huber
+loss, $\sum 4^2\bigl(\sqrt{1+(r/4)^2}-1\bigr)$ with $r=(\Delta X^{\rm model}-\Delta X)/\sigma$:
+quadratic up to $4\sigma$ and linear beyond, so a few bad pixel-groups cannot dominate.
+
+\paragraph{Parameters.} 9247 in all. Sixteen are shared by all pixels and visits: $k_x$, $k_y$, $q$,
+$\beta$, $\kappa$, $V_0$, $\rho_0$, $A_2$, $L_2$, $l_{x,s}$, $l_{y,s}$, plus five response coefficients
+that are fixed. Each pixel has a full well, $16\times36$ in all. Each training visit has the light of
+every pixel ($15\times576$) and a first-group factor. The fit uses JAX for exact gradients through the
+whole time evolution, and L-BFGS-B, one visit at a time.
+
+\paragraph{Held out.} The shared numbers and the full wells are frozen. On the test visit, the fit frees
+only the light of each pixel, the full wells of the 39 pixels that show a plateau (the recorded level of
+a clamped pixel depends on the visit), and $f$.
+
+%======================================================================
+\section{The two comparators}
+\label{sec:compare}
+
+Both treat the ramps as the pipeline does: one pixel at a time.
+
+\begin{description}[nosep]
+\item[CRDS.] A group is flagged saturated when its raw counts (data plus superbias) reach the CRDS
+threshold (\texttt{saturation\_0028}), and so are all later groups. The flag is applied to the pixel
+only, \emph{not} grown to its neighbours. That keeps the pixels next to the core, which is where the
+interesting physics is; the pipeline default would discard them. The rest are linearised with the CRDS
+SUB512 polynomial (\texttt{linearity\_0024}, a ground measurement in window mode), and a straight line
+is fitted through the kept groups. Through the inverse polynomial, that line predicts recorded counts.
+\item[Lamp only.] The same flags and line fit, with the linearity measured on the in-flight lamp ramps
+instead. It uses the shared lamp curve plus each pixel's own second- and third-order terms, so it is the
+per-pixel non-linearity from the lamps and nothing else. Nothing moves between pixels.
+\end{description}
+
+\paragraph{Not a like-for-like count of parameters.} A line has two free numbers per pixel: an intercept
+and a slope. The physical model has one, the light, plus an offset for faint pixels only. A pixel that
+keeps one or two groups is fitted exactly by the line, whatever the physics. That happens in WASP-39
+rows 14 and 15, which is why those classes show zero error for the pipeline treatments in
+Table~\ref{tab:classes}. A pixel that keeps none has no prediction. In the figures, the line is also
+extended past the flag through the same curve (faint dashed). That extension shows what a pure
+non-linearity predicts for the groups the pipeline throws away.
+
+%======================================================================
+\section{How the three treatments do on the held-out visits}
+\label{sec:results}
+
+\paragraph{Which pixels.} Figure~\ref{fig:rates} shows the counts in the first group across the patch for
+both visits, with the six pixels of the ramp figures marked. In each visit they are: the brightest pixel
+of the trace (1), its neighbours in the rows below and above (2, 3), and three more near saturation. For
+TRAPPIST-1 these are one at 40--53\kDN\ that never fills (4), one at 20--40\kDN\ (5), and one next to a
+filling pixel (6). For WASP-39, which has no unflagged pixels in those classes by the last group, they
+are a row-16 pixel next to a full one (4), a row-14 pixel that just reaches the wall (5), and a second
+full pixel of the core (6).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{fig_rates.png}
+\caption{Counts recorded in the first group (about the count rate per group), log scale, on the model
+patch. Top: WASP-39; bottom: TRAPPIST-1 o013. Numbered boxes: the pixels of
+Figs.~\ref{fig:lin_w39} and \ref{fig:lin_t1}. Column 105, row 12 (dead) and column 120, row 18 (reads
+negative, to $-490\DN$) are bad pixels; they stand out in every map below.}
+\label{fig:rates}
+\end{figure}
+
+\paragraph{How to read the ramp figures.} The horizontal axis is the \emph{linear} count: the light
+fitted by the physical model times the elapsed time. This is what the pixel would record if it were a
+perfect, isolated, unlimited detector. The vertical axis is what it recorded. A pixel on the dotted
+diagonal behaves linearly. Below the diagonal, it records less than the light it was given: the response
+bends, it loses light to its neighbours, or it is full. Above the diagonal, it records \emph{more} than
+its own light, which can only come from its neighbours. Below each panel, model minus data in DN. The
+same horizontal axis is used for every treatment. Their errors are in recorded counts, so the comparison
+does not depend on that choice.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_linobs_wasp39.png}
+\caption{WASP-39, held out: observed against linear counts for the six pixels of Fig.~\ref{fig:rates}.
+Blue: physical model. Orange: CRDS linearity with a line through the unflagged groups. Green: lamp
+per-pixel linearity with the same line fit. Grey band: groups flagged saturated. Faint dashed lines: the
+pipeline line continued past the flag.}
+\label{fig:lin_w39}
+\end{figure}
+
+\paragraph{WASP-39 (Fig.~\ref{fig:lin_w39}).}
+\begin{itemize}[nosep]
+\item \emph{The core (1, 6)} fills in group 3 and stays flat at about 57.8\kDN, while its light would
+have taken it to 150\kDN. All treatments put a flat line there. The physical model sits 600--700\DN\
+below the plateau in pixel~1, a known miss of the wall level for some core pixels (item 7 of
+Sec.~\ref{sec:future}), and within 100\DN\ in pixel~6. The pipeline's extrapolated curve stops at the
+CRDS threshold, 1--3\kDN\ below the real plateau.
+\item \emph{The rows next to the core (2--5)} are the clearest failure of a per-pixel correction.
+Pixel~3 (row 16) records 44.7\kDN\ by group 5, against 15.4\kDN\ of its own light: two-thirds of its
+counts came from row 15. That pixel's ramp is four times steeper at the end than at the start. A line
+through it misses by $-3.5$, $+2.9$, $+3.9$, $+1.1$ and $-3.0\kDN$ in the five groups. The ``slope'' the
+pipeline would report is not the light of the pixel; it is mostly the spill of its neighbour. The
+physical model follows the first three groups to 200\DN, but misses the last two by $+0.5$ and
+$+1.8\kDN$, and pixel~4 by $-1.0$ and $-2.3\kDN$. Late in the ramp, after rows 14 and 15 have both
+filled, the amount of charge that reaches row 16 still varies from column to column in ways the model
+does not capture.
+\item \emph{Pixel~5 (row 14)} rises above linear by group 4 and then reaches the wall. The physical model
+is 0.6--0.8\kDN\ high in groups 1--3, against 2--3\kDN\ swings for the line fits.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_linobs_trappist1new.png}
+\caption{TRAPPIST-1 o013, never trained: as Fig.~\ref{fig:lin_w39}.}
+\label{fig:lin_t1}
+\end{figure}
+
+\paragraph{TRAPPIST-1 (Fig.~\ref{fig:lin_t1}).}
+\begin{itemize}[nosep]
+\item \emph{Pixel~4} (row 15, column 114) never fills. It ends at 51.4\kDN\ against 64.3\kDN\ of
+linear counts. About half of that 13\kDN\ deficit is the response ($G-N\approx-6\kDN$ at 50\kDN), and the
+rest is light handed to rows 14 and 16 as row 15 loses its field. Neither per-pixel correction can split
+those: both leave a bowl of $+450$, $-170$, $-420$, $-270$, $+380\DN$. The physical model stays within
+80\DN\ in every group. The same is true at 20--40\kDN\ (pixel~5): $\pm170\DN$ against below 100\DN.
+\item \emph{Pixels 2, 3 and 6}, next to the core, again record more than their own light. Row 14,
+column 107 ends at 27.9\kDN\ against 22.2\kDN\ of its own; none of these is ever flagged. The line fits
+miss by $\pm2\kDN$, the physical model by under 100\DN\ except in the last group ($-290$ to
+$+250\DN$), when the core fills.
+\item \emph{The core (1)} fills in groups 4--5. The physical model is $-0.4$ to $-0.9\kDN$ low from
+group 3 on, as the pixel approaches and reaches the wall. This static miss is small next to the
+departures of Sec.~\ref{sec:alam}, and the in-transit change of the same pixels is right to a few per cent.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_resid2d.png}
+\caption{Mean absolute error, $\langle|$model$-$data$|\rangle$ over the groups each treatment keeps,
+for every pixel of the patch (log colour scale; boxes: the pixels of the ramp figures). Top: WASP-39;
+bottom: TRAPPIST-1. WASP-39 row 15 is dark for the pipeline treatments only because it keeps one or two
+groups, which a line fits exactly.}
+\label{fig:resid2d}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_resid2d_signed.png}
+\caption{As Fig.~\ref{fig:resid2d}, signed mean (model$-$data), symmetric-log scale linear within
+$\pm30\DN$. A line fitted through a ramp has residuals that average to nearly zero by construction, so
+for the pipeline treatments this map hides most of the error. It is shown for the sign pattern of the
+physical model.}
+\label{fig:resid2d_signed}
+\end{figure}
+
+\paragraph{The patch as a whole (Figs.~\ref{fig:resid2d}, \ref{fig:resid2d_signed}).} The median of the
+mean absolute error over each row is:
+
+\begin{center}
+\begin{tabular}{lrrrrrrr}
+\toprule
+ & row 12 & 13 & 14 & 15 & 16 & 17 & 18\\
+\midrule
+WASP-39, physical & 4 & 77 & 283 & 497 & 263 & 12 & 7\\
+WASP-39, CRDS & 20 & 685 & 1533 & (0) & 2643 & 88 & 12\\
+WASP-39, lamp only & 17 & 675 & 1592 & (0) & 2571 & 83 & 11\\
+TRAPPIST-1, physical & 1 & 3 & 32 & 115 & 22 & 3 & 1\\
+TRAPPIST-1, CRDS & 1 & 8 & 220 & 224 & 188 & 5 & 1\\
+TRAPPIST-1, lamp only & 1 & 6 & 211 & 247 & 176 & 5 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+(DN; (0): one or two groups kept, fitted exactly by the line.) For TRAPPIST-1, the physical model is 7--9
+times better in rows 14 and 16, and 2 times better in row 15. For WASP-39 it is 5--10 times better in the
+rows next to the core. CRDS and the lamp-only correction are indistinguishable everywhere: what limits
+them is not \emph{which} per-pixel curve they use. The signed map shows the structure of the remaining
+physical-model error in WASP-39. Row 15 is low by 1--3\kDN\ (the wall level) in columns 113--116 and 120--123, and the sign
+alternates from column to column in rows 14 and 16. That alternation follows the local dips of the
+spectrum (item 5 of Sec.~\ref{sec:future}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+class (pixel-groups) & physical & CRDS & lamp only & physical, CRDS groups\\
+\midrule
+\multicolumn{5}{l}{\emph{WASP-39, held out}}\\
+quiet, 1--5\kDN & 5 / 1.5 & 23 / 6.3 & 21 / 5.8 & 5 / 1.5\\
+5--20\kDN & 55 / 10 & 1819 / 245 & 1835 / 227 & 55 / 10\\
+20--40\kDN & 169 / 17 & (0) & (0) & 169 / 17\\
+40--53\kDN & 257 / 24 & (0) & (0) & 257 / 24\\
+next to a full pixel & 256 / 34 & 2609 / 314 & 2638 / 319 & 256 / 34\\
+full, $>53\kDN$ & 24 / 6 & -- & -- & --\\
+\midrule
+\multicolumn{5}{l}{\emph{TRAPPIST-1 o013, never trained}}\\
+quiet, 1--5\kDN & 3 / 0.7 & 7 / 2.2 & 7 / 1.9 & 3 / 0.7\\
+5--20\kDN & 17 / 3.2 & 215 / 36 & 212 / 36 & 17 / 3.2\\
+20--40\kDN & 22 / 2.9 & 256 / 31 & 273 / 33 & 22 / 2.9\\
+40--53\kDN & 76 / 9.7 & 343 / 43 & 330 / 42 & 73 / 8.9\\
+next to a full pixel & 95 / 16 & 1186 / 192 & 1256 / 208 & 95 / 16\\
+full, $>53\kDN$ & 31 / 9.5 & -- & -- & --\\
+\bottomrule
+\end{tabular}
+\caption{Median $|$model$-$data$|$ of the counts gained per group, in DN / in noise units. Classes are by
+the recorded counts of each group (Sec.~\ref{sec:data}). ``(0)'': most of these pixel-groups belong to pixels that keep at most two
+groups, which a line fits exactly, so the median is zero. ``--'': the pipeline keeps at most one group of a full pixel, so there is no
+gain to compare. Last column: the physical model scored on only the groups CRDS keeps.}
+\label{tab:classes}
+\end{table}
+
+\paragraph{Where the physical model stands.} For TRAPPIST-1, the target, it is within about 3$\sigma$
+up to 40\kDN. It is at 10--16$\sigma$ in pixels close to full or next to a full one, where the per-pixel
+corrections are at 40--200$\sigma$. For WASP-39 the misses are 10--34$\sigma$ above 5\kDN. They are
+concentrated in the groups after two rows have filled (groups 4--5), with rows 13 and 16 off by $-350$
+and $-300\DN$ per group in the median over columns. Compared with the previous version (\texttt{F1}),
+the new term of Sec.~\ref{sec:diff} lowered the training loss by 3\%. It improved the classes next to and
+at a full pixel by 5--15\%, and worsened WASP-39 at 20--40\kDN\ (136$\to$169\DN).
+
+%======================================================================
+\section{Does the model give the right transit depth?}
+\label{sec:transit}
+
+\paragraph{The experiment the detector cannot fake.} Ramp residuals in DN do not say what happens to a
+depth. A transit does. While the planet crosses, the star dims by the same fraction $D$ in every pixel of
+the trace. Everything in the model depends on how much charge a pixel holds, not on how fast it arrives.
+So dimming by $D$ is the same as reading the out-of-transit ramp at the earlier time $(1-D)t$. That is
+what the STScI brighter-fatter focus group also concluded from MIRI MRS: the effect follows the well
+depth, not the count rate. Each group therefore gives its own estimate of the depth, through the model's
+prediction of how that group's counts respond to dimming. If the model is right, all groups must give the
+same depth. The model never saw the transits: it is trained on median out-of-transit ramps only.
+
+\paragraph{The estimator.} For a column (rows 11--19 summed), $y_g(t)$ is the drop of the counts gained in
+group $g$ in block $t$ (20 integrations), relative to out of transit. $R_g$ is the model's change of those
+counts per unit dimming, a secant between the fitted lights and the same lights dimmed by about the
+depth. Each group gives $y_g/R_g$. Combined with weights $w_g=R_g/\mathrm{var}(y_g)$,
+\begin{equation}
+e(t) = \frac{\sum_g w_g R_g\, y_g(t)}{\sum_g w_g R_g^2}.
+\label{eq:estimator}
+\end{equation}
+The in-transit blocks are chosen by \emph{time} only, from the contacts of a smoothed light curve.
+Choosing them on group 1's own drop selects that group's noise and faked a $+370$\,ppm excess in it.
+
+%----------------------------------------------------------------------
+\subsection{Group by group}
+\label{sec:pergroup}
+
+On the four TRAPPIST-1 visits of program 1331 (depths 5250--5980\,ppm), the depth from each group minus
+the mean of groups 1--3, averaged over the visits, is
+\begin{center}
+\begin{tabular}{lrrrrr}
+\toprule
+group & 1 & 2 & 3 & 4 & 5\\
+\midrule
+depth $-$ mean of groups 1--3 (ppm) & $-17\pm30$ & $+6\pm32$ & $+18\pm37$ & $-40\pm43$ & $+311\pm45$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Groups 1--4 agree. Group 5, in which most core pixels fill, does not. Splitting the columns by how full
+their brightest pixel is at the end of the group shows where the change happens (column by column, depth of
+the group minus that of groups 1--2 of the same column, pooled over the four visits, ppm):
+\begin{center}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+brightest pixel at the end of the group & 0--25\kDN & 25--35\kDN & 35--45\kDN & 45--53\kDN & $>53\kDN$\\
+\midrule
+group 3 & $+118\pm135$ & $+38\pm59$ & $-34\pm60$ & $+112\pm115$ & \\
+group 4 & & $+106\pm130$ & $+68\pm64$ & $\mathbf{+228\pm80}$ & $-1736\pm103$\\
+group 5 & & $+285\pm186$ & $-309\pm149$ & $-17\pm73$ & $-450\pm66$\\
+\bottomrule
+\end{tabular}}
+\end{center}
+\begin{itemize}[nosep]
+\item \emph{Up to 45\kDN} every bin is consistent with zero. The model's response to dimming is right
+there, at the level of the errors (60--190\,ppm per bin).
+\item \emph{At 45--53\kDN}, just before a pixel fills, group 4 is $+228\pm80$\,ppm. Group 5 at the same
+level is $-17\pm73$. If only the response to the fill level were wrong, the two would agree. The excess
+depends on group 1 being in the reference; against group 2 it goes away (Sec.~\ref{sec:robust}).
+\item \emph{Held-out o013} shows an excess from group 3 on: groups 3 and 4 alone give $+125\pm42$ and
+$+292\pm48$\,ppm over the reference. In group 3 most of its columns are still below 45\kDN, so on o013
+the excess may start nearer 40\kDN. Group 4's value is dominated by one column next to the full block
+(Sec.~\ref{sec:robust}).
+\item \emph{After a fill} the response is wrong by 450--1700\,ppm on average, and by 2200--3100\,ppm from
+column to column against 500\,ppm of noise.
+\end{itemize}
+The per-pixel corrections make the point about sharing. With the lamp curve alone, the 40--53\kDN\ columns
+are off by $+450$ to $+775$\,ppm, against $-70$ to $+155$ for the physical model. The sharing term corrects
+a real depth error, not only a ramp residual.
+
+\paragraph{WASP-39.} Groups 1--5 give 22873, 22690, 22598, 23595 and 44666\,ppm. The first three agree to
+280\,ppm. Groups 4--5, after two rows have filled, are the regime the model does not yet describe
+(item~7 of Sec.~\ref{sec:future}).
+
+%----------------------------------------------------------------------
+\subsection{Where to stop: a cut chosen on the transits}
+\label{sec:cut}
+
+\paragraph{Why a cut, and where.} Before a fill the model is right; after it, not yet. So the practical
+question is how far up the ramp a column's groups can be used before the depth is biased by more than
+tens of ppm. That must be answered on the data. A cut at 30\kDN, where every test passes, keeps only 2.1
+of the 5 groups and costs about 60\% in error per column. The goal is a cut near 49\kDN.
+
+\paragraph{How.} Groups of a column are kept while the brightest pixel of the column, or of the column and
+its two neighbours, is below $L$ at the end of the group (from the median out-of-transit ramp). The
+reference keeps only groups below 30\kDN. For each $L$ the difference light curve $e_L(t)-e_{\rm ref}(t)$
+is fitted with a transit shape and a quadratic in time. The shape comes from columns outside the patch,
+so it is independent of every estimator. The amplitude is the depth error that the cut adds, with an error
+from the scatter of the difference. A cut fails when the mean over columns is both above $2\sigma$ and
+above 30\,ppm, or when the columns scatter more than their errors allow (robust $\chi^2$ above its
+$3\sigma$ limit). $L$ is chosen on the four 1331 visits and checked on o013 and WASP-39.
+
+\paragraph{Result} (brightest pixel of the column and its neighbours; four 1331 visits; ppm):
+\begin{center}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+$L$ (kDN) & 35 & 40 & 43 & 46 & 49 & 51 & 53 & 55 & 57 & all\\
+\midrule
+groups kept & 2.71 & 3.07 & 3.35 & 3.64 & 3.95 & 4.12 & 4.31 & 4.48 & 4.92 & 5\\
+depth $-$ reference & $+17\pm9$ & $+23\pm11$ & $+19\pm12$ & $+20\pm12$ & $+21\pm13$ & $+22\pm13$ & $+21\pm13$ & $+2\pm13$ & $-55\pm14$ & $-37\pm14$\\
+error of one column & 189 & 178 & 170 & 159 & 151 & 148 & 144 & 140 & 133 & 131\\
+\bottomrule
+\end{tabular}}
+\end{center}
+Every cut up to 55\kDN\ passes; 57\kDN\ and all groups fail. The cut on the column's own brightest pixel
+passes up to 49\kDN. The column error drops from 223\,ppm at the reference to 140\,ppm at 55\kDN.
+
+\paragraph{Validation, and the pipeline-style treatments} (depth minus the reference, mean over the 36
+columns, ppm; last column: median error of one column):
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+treatment & 1331, four visits & o013 & WASP-39 & error\\
+\midrule
+physical, cut at 55\kDN\ (column and neighbours) & $+2\pm13$ & $+86\pm20$ & $-69\pm18$ & 91--140\\
+physical, all groups & $-37\pm14$ & $+102\pm21$ & $-256\pm20$ & 73--131\\
+CRDS, saturation of the pixel only & $+804\pm21$ & $+1735\pm26$ & $+5769\pm49$ & 98--157\\
+CRDS, saturation grown to the 8 neighbours & $+64\pm21$ & $+150\pm25$ & $-76\pm41$ & 97--164\\
+CRDS, grown, groups cut at 49\kDN & $+17\pm21$ & $+18\pm25$ & $-327\pm35$ & 102--174\\
+lamp curve, grown saturation & $+3\pm21$ & $+56\pm26$ & $+11\pm44$ & 98--164\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[nosep]
+\item The cut chosen on 1331 does not carry over to o013: $+86\pm20$\,ppm. The bias is not concentrated at
+45--53\kDN; Sec.~\ref{sec:robust} shows where it comes from.
+\item With the pipeline's default (saturation of the pixel only), the depth is wrong by thousands of ppm.
+Growing the flags to the neighbours, as the pipeline does by default, brings it to $+64$, $+150$ and
+$-76$\,ppm. The lamp curve gives similar means but a column-to-column excess scatter of 130--790\,ppm.
+\item On TRAPPIST-1, CRDS with the same 49\kDN\ cut is unbiased within its errors ($+17\pm21$,
+$+18\pm25$), at about 15\% larger error per column than the physical model. On WASP-39 it fails
+($-327\pm35$). So for TRAPPIST-1 alone, much of what the physical model gains so far is precision, and
+the unbiased range is limited by the same 45--53\kDN\ groups for every treatment.
+\end{itemize}
+
+\paragraph{Robustness, and what limits o013.}
+\label{sec:robust}
+Four checks. Each changes one assumption of the test and reruns it (\texttt{pixel\_transit\_cut.py} with
+\texttt{PTC\_NOG1}, \texttt{PTC\_SHAPE}, \texttt{PTC\_TRIM}; \texttt{group\_vs\_level.py},
+\texttt{group1\_offset.py}, \texttt{group\_diff\_lightcurve.py}).
+\begin{itemize}[nosep]
+\item \emph{Group 1 is a poor reference.} Group 1 is the only group whose counts gained include the bias
+level. In columns that stay below 30\kDN, its depth differs from group 2's by $+456$, $-567$, $+32$, $+91$
+and $+456$\,ppm on the five TRAPPIST-1 visits, with no model involved. A static superbias offset (0--3.5\DN\
+per pixel, from the counts of groups 1 and 2 across columns) predicts only tens of ppm. The rest behaves
+like an additive term that varies in time, which later groups cancel by differencing. Dropping group 1 from
+the reference and from every cut leaves 1331 unbiased up to 53\kDN\ ($+3$ to $+20\pm20$\,ppm), at about
+25\% larger error per column. Against group 2 alone, the 1331 cells at 45--53\kDN\ are $-42\pm89$, $+88\pm95$
+and $-188\pm170$\,ppm. The $+228\pm80$ of group 4 in Sec.~\ref{sec:pergroup} depended on group 1 being in
+the reference.
+\item \emph{The transit template of o013.} o013 holds two transits, with a 0.5\% ramp at the start and a
+slow decline. The quadratic baseline made the second transit only 0.6 as deep as the first, and both are
+about 9150\,ppm. A running median of the out-of-transit flux ($\pm0.75$\,h, interpolated across the
+transits) fixes the template. With it the 1331 and WASP-39 results are unchanged, and o013's are too
+($+88\pm20$ at 55\kDN). Dropping the first 0.5\,h changes nothing.
+\item \emph{A few columns next to the full block.} o013's group 4 alone ($+292\pm48$) is a weighted mean
+dominated by column 112, next to the full columns 106--111: $+3363\pm274$\,ppm. The same edge columns
+miss on 1331 (column 112 on o001: $+2094\pm493$; column 113 on o003: $+1961\pm556$). The median over
+columns is $+86$ on o013, against $+78$ and $+19$ on o001 and o003. Charge that reaches these columns
+sideways from a full neighbour is not modelled ($k_x\approx0$). The cut on the column and its neighbours
+removes most of it.
+\item \emph{What remains on o013 is broad and starts low.} For every $L$ from 43 to 55\kDN, o013 is $+40$ to
+$+67\pm18$\,ppm, in columns near full pixels and away from them alike. 1331 is $+4$ to $+14\pm13$. So the
+o013 bias enters with the groups at 30--43\kDN, not at the fill. It is $2\sigma$ from 1331, and its cause
+is open.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\subsection{Is it the response? Calibrating $G$ on the transits}
+\label{sec:Gtransit}
+
+$G$ is fixed to the joint fit of the in-flight lamps (Sec.~\ref{sec:response}). It is not fitted to the
+stars. The lamps may not give the right $G$ at the levels that matter, so we fitted a correction to its
+five coefficients on the four 1331 transits. The objective adds the transit consistency of
+Sec.~\ref{sec:pergroup} (depth profiled per column, groups below 55\kDN) to the static misfit, with a prior
+tying $G$ to the lamp fit (1000\DN\ or 50\DN\ up to 50\kDN; both gave the same result).
+\begin{center}
+\begin{tabular}{lrrrrrrr}
+\toprule
+charge (kDN) & 0 & 10 & 20 & 30 & 40 & 50 & 60\\
+\midrule
+$G-G_{\rm lamp}$ (DN) & 0 & $-19$ & $+38$ & $+98$ & $+100$ & $+133$ & $+220$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The slope changed by $-0.3$ to $+1.5\%$. The static misfit of the four visits fell by 5\% and the transit
+$\chi^2$ from 918 to 787 (501 degrees of freedom). On the held-out visits it did not help. o013's groups
+3 and 4 went from $+125/+292$ to $+145/+223$\,ppm, WASP-39's group 2 from $-169$ to $-340$\,ppm, and the cut
+chosen on 1331 fell to 35\kDN. The error appears in some groups near the fill and not in others, and
+differs between visits. A smooth $G$ shared by all pixels cannot produce that. We keep the lamp $G$.
+
+%----------------------------------------------------------------------
+\subsection{Charge migration in the lamps too}
+\label{sec:lampmig}
+
+$G$ comes from the lamps on the assumption that nothing moves between pixels under flat light. The lamp
+images (Fig.~\ref{fig:lampflat}) show how flat that light really is. Along a column, over rows 11--19, it is
+flat to $\pm0.3$--$0.6\%$ in all lit columns. At the stars' columns (90--125) it has a gradient of about
+0.7\% per row, from $-2.4\%$ to $+3.9\%$. The pixel-to-pixel flat is about 3\%, repeatable to 1.7\% between
+2024 and 2026. The stars' columns reach only 3--31\kDN\ in the lamps. Columns 130--190 reach about 45\kDN.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{fig_lamp_uniformity.png}
+\caption{The FLAT5 lamp ramps (2024--2026): rate over groups 2--10, normalised to the median of each
+column, and its repeatability between epochs. The pixel-to-pixel flat (3\%) gives neighbours different
+charge, so a pixel brighter than its neighbours is a small version of a trace core.}
+\label{fig:lampflat}
+\end{figure}
+
+A 3\% flat means neighbours hold different charge, so a pixel brighter than its neighbours should lose a
+little of its light to them, as a trace core does. We regressed each pixel's slow-down during the ramp on
+its excess over its vertical neighbours ($\delta_y$) and over its sideways ones ($\delta_x$). The excess was
+measured on the \emph{other} two epochs, so its noise is independent of the slow-down. In columns
+130--190, the vertical coefficient minus the sideways one is
+\begin{center}
+\begin{tabular}{lrrrrrrr}
+\toprule
+charge (kDN) & 6.6 & 13 & 19 & 25 & 31 & 37 & 42\\
+\midrule
+2024 & $-0.04$ & $-0.02$ & $-0.05$ & $-0.07$ & $-0.10$ & $-0.12$ & $-0.16$\\
+2025 & $-0.01$ & $-0.07$ & $-0.02$ & $+0.00$ & $-0.04$ & $-0.09$ & $-0.24$\\
+2026 & $-0.00$ & $+0.06$ & $-0.02$ & $-0.01$ & $-0.02$ & $-0.05$ & $-0.14$\\
+\bottomrule
+\end{tabular}
+\end{center}
+(errors about $\pm0.04$). It is consistent with zero up to about 30\kDN, then becomes negative in all three
+epochs. The star model predicts about $-0.18$ at 37\kDN\ and $-0.27$ at 42\kDN, so the lamps show about 60\%
+of the stars' vertical sharing, with the same preference for rows over columns. Below 30\kDN\ both
+coefficients are 0.05--0.08 less negative than the curvature of $G$ alone predicts. That is not yet
+explained.
+
+What this means:
+\begin{itemize}[nosep]
+\item A \emph{per-pixel} lamp curve above 30\kDN\ absorbs sharing set by that pixel's flat-field
+neighbourhood. That is one reason those curves fail on the stars, and a warning for any linearity file made
+from flats.
+\item The \emph{mean} lamp $G$ is biased only at second order, because the flat excess averages to zero
+over many pixels.
+\item The lamps reach 45\kDN\ at most, so they cannot constrain the last 10\% before full well. That is
+where the transit test fails.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\subsection{The diagnostic of Alam et al.\ (2026) on PRISM}
+\label{sec:alam}
+
+Alam et al.\ (2026, arXiv:2601.04255, JWST-STScI-009234) studied charge migration in the NIRSpec G395H
+phase curve of WASP-121b (GO 1729). They fit a line to the first 10 groups of each pixel, where it is
+about 10\kDN, and map how far the later groups depart from it. The core of the trace loses charge and its
+edges gain it, by up to about $\pm1.5\kDN$ at 40\kDN. The effect is about 3 times stronger on NRS1 (where
+PRISM is) than on NRS2. The map changes between transit and eclipse, so the trace changes shape with the
+light level. That change is the mechanism by which migration biases a depth.
+
+\paragraph{On PRISM.} SUB512 has 5 groups, so the line goes through groups 1 and 2: $r_g = X_g - X_1 -
+(g-1)(X_2-X_1)$. Static offsets cancel. Figure~\ref{fig:alam} maps $r_5$ for the data over the whole
+window and, on the model patch, for data and model. The pattern is the G395H one. Row 15 loses and rows
+14 and 16 gain, but the gain at the edges appears only in the bright columns (about 75--175 for
+TRAPPIST-1). In the faint wing the core sags with no gain at the edges: that is the response alone, which
+loses rather than moves. The model reproduces the map before a fill: the core within 13--90\DN\ of
+departures of 1--6\kDN, column sums within 16--66\DN.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{fig_alam_maps.png}
+\caption{The Alam et al.\ diagnostic on PRISM: group 5 minus the line through groups 1--2, out of transit.
+Left: data over the 320 columns of the window (dashed box: the model patch). Right: data, model D1 and
+their difference on the patch. Black contour: recorded 55\kDN, a full pixel. Symmetric-log colours, linear
+within $\pm100\DN$.}
+\label{fig:alam}
+\end{figure}
+
+\paragraph{In transit minus out.} Figure~\ref{fig:alam_tr} is the analogue of Alam et al.'s slope-difference
+maps. When the star dims, the core loses less and the edges gain less. For this comparison the model must
+be dimmed by the depth the data actually show, not by an assumed one. We match it to each visit's
+column-sum depth in the groups below 30\kDN, where everything is linear. On o013 the assumed depth was 21\%
+too small (6653 against 8020\,ppm); on o001 and WASP-39, 7\%. An earlier version of this note compared
+without that match. It reported o013's core at $-8\sigma$ and the edges at $+4$ to $+5.5\sigma$ at
+45--55\kDN, and concluded that migration there is 15--30\% more sensitive to the light than the model.
+That was the depth mismatch, not physics. Matched, row by row for group 5 (model minus data, in units of the
+error):
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+brightest pixel at the end of group 5 & row 14 & row 15 (core) & row 16 & column sum\\
+\midrule
+\multicolumn{5}{l}{\emph{TRAPPIST-1 o013, never trained}}\\
+30--45\kDN\ (6 columns) & $-2.0$ & $+3.4$ & $+0.3$ & $+2.3$\\
+45--55\kDN\ (17 columns) & $+1.7$ & $+0.5$ & $-1.2$ & $-0.6$\\
+$>55\kDN$\ (13 columns) & $+5.2$ & $-0.8$ & $+10.5$ & $+5.5$\\
+\multicolumn{5}{l}{\emph{TRAPPIST-1 1331 o001, training}}\\
+30--45\kDN\ (7 columns) & $+0.3$ & $+0.7$ & $+1.3$ & $+1.0$\\
+45--55\kDN\ (18 columns) & $-0.1$ & $+1.2$ & $+3.0$ & $+2.7$\\
+$>55\kDN$\ (11 columns) & $-1.7$ & $+1.4$ & $+2.1$ & $+0.2$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Before a fill the model gets each pixel's change right within about $1$--$3\sigma$. After a fill, on o013,
+the edges lose 10\% more than the model (row 16: $-199$ against $-177\DN$).
+
+Figure~\ref{fig:onset} shows the same change per unit depth against how early the core fills, using its
+level extrapolated from groups 1--2, which keeps rising past full well. The two TRAPPIST-1 visits fall on one
+curve. WASP-39, whose neighbouring rows fill too, follows its own. The model follows each through the
+fill (55--70\kDN\ extrapolated), where the core's sensitivity rises tenfold. Two misses remain:
+\begin{itemize}[nosep]
+\item For cores filled early (extrapolated 65--85\kDN), the model's core is too sensitive, by 9--13\% on o001
+($+2.6$ to $+4.6\sigma$) and 2--4\% on WASP-39 ($+2.7$ to $+4\sigma$), and its edges 10--15\% too little on o013.
+\item At 40--58\kDN\ extrapolated, the model's column sum is too sensitive by 0.6--2.4\kDN\ per unit depth:
+45--65\% of that small term on o001, about 20\% on o013. That is $+1$ to $+2\sigma$ per bin, about
+$3\sigma$ pooled.
+\end{itemize}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{fig_fill_onset.png}
+\caption{Change of the departure from the groups 1--2 line between deep transit and out of transit, per
+unit depth, against the core's level extrapolated from groups 1--2 (dotted: full well). Groups 3--5 of the
+36 patch columns, in bins of 5\kDN. Points: data; dashed: model D1, dimmed by each visit's measured
+low-level depth.}
+\label{fig:onset}
+\end{figure}
+
+\paragraph{Where the column-sum miss goes.} Sharing between rows cannot change a column sum. Charge that
+leaves rows 11--19 or moves sideways can, and so can the response. The test widens the box to rows 8--23
+and to the column with its two neighbours. The depth misfit (data minus model, relative to the groups
+below 30\kDN) changes by under 60\,ppm, the same in every level bin, so the charge does not leave the
+box. Split by group and level (3-column box), the misfit of the 49--56\kDN\ cells has opposite signs in
+the two TRAPPIST-1 visits: $-88\pm39$ and $-105\pm55$\,ppm in groups 4--5 of o001, $+131\pm38$ in group 5
+of o013. o013's group 1 alone sits $-172\pm39$\,ppm below the mean of its groups. Group 1 carries the
+bias level and is unreliable as a reference (Sec.~\ref{sec:robust}).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{fig_alam_transit.png}
+\caption{Change of the map of Fig.~\ref{fig:alam} between deep transit and out of transit (measured
+depths 0.58\%, 0.80\% and 2.24\%; the model is dimmed by the same). Last panels: model minus data in units
+of the error.}
+\label{fig:alam_tr}
+\end{figure}
+
+\paragraph{What it says.}
+\begin{itemize}[nosep]
+\item Up to the fill, the model gets migration in each pixel right, and also how it changes with the
+light level, to within 1--3$\sigma$ and a few per cent. The same holds through the fill for the core.
+\item No sign remains of a missing law of fill onset common to the visits. The depth excesses near the fill
+depend on the group and the visit, and change sign between visits.
+\item What remains is small. The model's column sum near the fill is 20--65\% too sensitive, and it
+is not charge leaving the box.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\subsection{How this fits what others see}
+\label{sec:others}
+
+The STScI brighter-fatter focus group (June 2026) collected these effects across JWST. Its notes agree with
+what we find:
+\begin{itemize}[nosep]
+\item the effect follows the well depth, not the rate;
+\item a cut on the groups reduces it but does not remove it;
+\item summed flux is conserved (NIRISS stamps, summed MIRI MRS pixels), as our column sums are before a
+fill;
+\item non-linearity and migration are hard to separate, our $G$ against $k_y$;
+\item after a pixel saturates, its neighbours gain charge (the NIRSpec IFU), our spill.
+\end{itemize}
+Two things differ. The group plans to assume a kernel symmetric in $x$ and $y$; on PRISM sharing along the
+column dominates, in the stars and in the lamps. And no group quantified the impact on a transit depth at
+the ppm level, or modelled the approach to full well. The per-group consistency test of
+Sec.~\ref{sec:pergroup} is such a measure. The closest method is AMIGO (Desdoigts): a differentiable
+forward model that runs group by group with charge-conserving kernels whose boundaries a small neural
+network predicts from the charge gradient. It has no saturation or spill.
+
+%======================================================================
+\section{What could help the model further, and why}
+\label{sec:future}
+
+\paragraph{Where TRAPPIST-1 stands.} On the four 1331 visits, with the model and the lamp $G$, every cut up
+to 53--55\kDN\ (column and neighbours) is unbiased within 20\,ppm. That holds with or without group 1 in
+the reference, and with either transit template (Sec.~\ref{sec:robust}). The earlier 45--53\kDN\ excess
+depended on group 1. Per pixel, the in-transit row maps of o001 and o013 agree to within 1--3$\sigma$ up to
+the fill, and through it for the core. Two things stand between this and a 49\kDN\ cut that can be trusted
+on any visit. o013 is biased by $+40$ to $+67\pm18$\,ppm for every cut from 43\kDN, entering at 30--43\kDN,
+$2\sigma$ from 1331. And the columns next to a block of full columns miss by thousands of ppm in single
+groups. Until these are understood, the cut should be checked on each visit with the test of
+Sec.~\ref{sec:cut}, and the reference should leave out group 1.
+
+The steps, in order of how directly they serve that goal:
+\begin{enumerate}
+\item \textbf{What biases o013 at 30--43\kDN?} \emph{Done:} group 1, the transit template, the first
+0.5\,h and the columns next to full pixels are ruled out (Sec.~\ref{sec:robust}). The static ramp misfits
+of o013 match o001's. \emph{Candidates left:}
+\begin{enumerate}[nosep]
+\item[(a)] \emph{The column-sum sensitivity.} At 40--58\kDN\ (extrapolated), the model's column sum is
+20--65\% too sensitive to dimming. The charge stays in the box, so this is the response or a
+non-conserving term (signal-dependent inter-pixel capacitance, item~6). Its size differs between visits.
+\item[(b)] \emph{A different detector state.} o013 is three years after 1331, from another program, with
+another superbias. A change of the response with epoch would show in the lamps taken at both epochs, and
+in a $G$ fitted to o013's own ramps.
+\item[(c)] \emph{Chance.} The difference is $2\sigma$. More visits (item~5) decide it.
+\end{enumerate}
+\emph{Score:} \texttt{pixel\_transit\_cut.py} (with \texttt{PTC\_NOG1=1 PTC\_SHAPE=run}). Success is a
+49\kDN\ cut within 30\,ppm on o013.
+
+\item \textbf{Sideways charge into the columns next to a full block.} Columns 112--113, next to the full
+columns 106--111, miss by 2000--3400\,ppm in group 4 alone, on o013, o001 and o003. The fit has
+$k_x\approx0$ before a fill, and the sideways passed-on charge after a fill (0.26 per side) is fitted on
+static ramps. The edge columns' in-transit change measures it directly. Until it is modelled, keep the
+cut on the column and its neighbours, which removes most of it.
+
+\item \textbf{Use the in-transit row maps as training and test data.} The in-minus-out change of each
+pixel's departure (Figs.~\ref{fig:alam_tr} and \ref{fig:onset}) measures directly how its migration changes
+with the light, to 3--7\DN\ per column and row. The model must be dimmed by the depth the data show, not
+an assumed one. The maps already pass before the fill. Adding them to the objective would constrain the
+post-fill routing (o013's edges, 10--15\% too little) and the column-sum sensitivity of item~1(a).
+
+\item \textbf{Fit the lamp ramps inside the model.} The lamps show 60\% of the stars' vertical sharing
+above 30\kDN\ (Sec.~\ref{sec:lampmig}). Fitting them with the same $G$ and the same $k_y$, through their 3\%
+flat field, uses them as a second, independent measure of sharing at known light. It also stops the lamp
+$G$ from carrying a second-order sharing term. It cannot reach above 45\kDN, but it tests item~1(a): the lamps' column
+sums at known light separate the response from sharing.
+
+\item \textbf{More TRAPPIST-1 visits.} The 45--53\kDN\ bin is $\pm80$\,ppm with four visits. Ten more would
+roughly halve that, and would let the cut be chosen with real weight.
+
+\item \textbf{A term along the dispersion that follows the local shape of the spectrum.} In both test
+visits, the misses of pixels at 5--40\kDN\ correlate with how much fainter the pixel is than its
+neighbours in the same row, 2--4 columns away. Pixels in a local dip of the spectrum end 200--250\DN\
+\emph{lower} than the model predicts (5--7$\sigma$), in each visit's own dips. The contrast law
+(Eq.~\ref{eq:share}) predicts the opposite: an emptier pixel should \emph{gain} from fuller neighbours.
+The fit therefore sets $k_x\approx0$, because the only $x$ coupling it can express has the wrong sign.
+Two mechanisms could give the right sign, and they can be told apart:
+\begin{enumerate}[nosep]
+\item[(a)] \emph{Inter-pixel capacitance that grows with signal.} The coupling between nodes depends on
+the junction capacitances, which change as they fill. A fixed $\alpha_H$ misses the extra coupling
+between bright neighbours. This acts on the reading and does not conserve charge, so the column sums of
+the dip region would not change.
+\item[(b)] \emph{Lateral collection that favours the fuller pixel along the row.} Along the dispersion,
+the light is almost uniform and the row's pixels fill together. The charge made between two pixels may
+follow the deeper potential well of the fuller node rather than the larger field of the emptier one.
+This moves charge, so it conserves the column sums.
+\end{enumerate}
+Test: fit both forms (a signal-dependent $\alpha_H(G)$; a sideways transfer driven by $\pos{c_j-c_i}$
+with its own weight) and compare them on held-out visits and on charge conservation. These misses are
+static and partly cancel in the depth, which is why this item now comes after items 1--5.
+
+\item \textbf{What reaches the second row after two rows fill.} In WASP-39 groups 4--5, rows 13 and 16
+lose 300--350\DN\ per group against the model. In transit, row 13's change is off by $135\sigma$ in the
+row maps. The diffusion term (Sec.~\ref{sec:diff}) was meant for this, but the fit turned it into
+nearest-row sharing ($\kappa\to1$). A routing in which charge passed through a \emph{chain} of full pixels
+keeps its direction would let a fill in rows 14--15 feed row 13 or 16 without changing the
+single-full-pixel case. This is the WASP-39 problem (groups 4--5), not the TRAPPIST-1 one.
+
+\item \textbf{The recorded level of a full pixel.} Some core pixels of WASP-39 sit 0.6--2.7\kDN\ above the
+model's wall, although the held-out fit frees their full well. The clamped voltage of a saturated diode
+is set by a balance between photocurrent in and forward leakage out, which moves with the logarithm of the
+light. The test is cheap: the plateau level against $\ln F$, across the training visits. If it holds, it
+replaces per-visit walls with one law.
+
+\item \textbf{Not the per-pixel response, and not $G$.} The lamps put the repeatable pixel-to-pixel spread
+of the response at 0.1--0.4\% of its slope, 10--30\DN\ at 40\kDN. CRDS and the lamp per-pixel curves,
+quite different curves, give the same ramp errors. A $G$ calibrated on the transits did not improve the
+held-out depths (Sec.~\ref{sec:Gtransit}).
+
+\item \textbf{Housekeeping and outreach.} The \texttt{D1} fit stopped at its iteration limit, and its
+far-reaching diffusion is unused; the next version should keep only the nearest-row part. For WASP-39,
+the end test is the transit depth against SOSS, not the ramp residuals alone. The per-group consistency
+test, the $x$/$y$ asymmetry, migration in the lamps and the need to match the depth when mapping
+migration in transit are worth a short note to the STScI
+brighter-fatter tiger team.
+\end{enumerate}
+
+\end{document}

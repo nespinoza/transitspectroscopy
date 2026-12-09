@@ -1,7 +1,8 @@
 """Render a simple Markdown report (headings, paragraphs, bullets, tables, bold, code) to PDF.
 
   python prism_multi/md_to_pdf.py <report.md> <out.pdf> [figure.png:caption ...]   (from validation/)
-Figures are appended after the section whose heading contains 'Results'.
+Figures given on the command line are appended after the section whose heading contains
+'Results'; a line ![caption](path.png) places a figure where it stands.
 """
 
 import html
@@ -58,6 +59,8 @@ def inline(s):
     s = re.sub('[' + ''.join(SUP) + ']+', lambda m: '<super>' + ''.join(SUP[c] for c in m.group())
                + '</super>', s)
     s = re.sub(r'_\{([^}]+)\}', r'<sub>\1</sub>', s)
+    s = re.sub(r'\^\{([^}]+)\}', r'<super>\1</super>', s)
+    s = re.sub(r'\^([A-Za-z0-9])', r'<super>\1</super>', s)
     return s
 
 
@@ -81,6 +84,8 @@ def figure(path, caption):
     ir = ImageReader(path)
     iw, ih = ir.getSize()
     w = 17.2*cm
+    if w*ih/iw > 21.5*cm:                       # tall figures: fit the page with the caption
+        w = 21.5*cm*iw/ih
     return [KeepTogether([Image(path, width=w, height=w*ih/iw), Paragraph(inline(caption), cap)])]
 
 
@@ -113,7 +118,11 @@ for ln in lines:
     if not s.strip():
         flush()
         continue
-    if s.startswith('### '):
+    m_fig = re.match(r'^!\[(.*)\]\((.+)\)\s*$', s)
+    if m_fig:                                   # inline figure: ![caption](path)
+        flush()
+        story.extend(figure(m_fig.group(2), m_fig.group(1)))
+    elif s.startswith('### '):
         flush()
         story.append(Paragraph(inline(s[4:]), h3))
     elif s.startswith('## '):
