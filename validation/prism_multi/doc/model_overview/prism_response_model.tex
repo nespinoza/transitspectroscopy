@@ -693,6 +693,88 @@ so charge moving between rows no longer cancels.}
 \end{table}
 
 %=====================================================================================================================
+\section{The calibration limit and which pixels to flag}
+\label{sec:limit}
+%=====================================================================================================================
+
+The pipeline's saturation step flags a pixel from the first read above a value in a reference file, and also flags
+its eight neighbours. Our model supplies that reference file, but with a different meaning: the value is a
+\emph{calibration limit}, the raw signal above which a pixel's group differences can no longer be corrected to
+better than $\sim$10--20\,ppm in a transit depth. Physical saturation (the clamp) is only an upper bound for it.
+
+\paragraph{Where pixels clamp.} In every visit's median ramp, a pixel is full from the group difference in which it
+gains less than half its first one (eq.~\ref{eq:full}); its clamp is its highest raw value, level plus superbias.
+Across the 17 targets that fill pixels, the clamp is $62.3\kDN$ raw (5--95\%: 61.3--63.7\kDN), different from pixel
+to pixel by $\pm0.67\kDN$ but repeating to $\pm4$\,DN between visits (Fig.~\ref{fig:clamp}). In our levels the same
+pixels clamp anywhere between 45 and 56\kDN, because the bias differs from pixel to pixel; the limit therefore
+belongs in raw DN and per pixel. The CRDS file (\code{saturation\_0028}) lies a median 2.4\kDN\ below the measured
+clamps (0.6 to 14\kDN).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{saturation_cut_fill_levels.png}
+\caption{Left: clamp level of every full pixel in our levels, per visit. Right: CRDS saturation minus the measured
+raw clamp; CRDS always flags before the pixel clamps.}
+\label{fig:clamp}
+\end{figure}
+
+\paragraph{How the test mimics the pipeline.} Each pixel $p$ gets a limit $S_p = C_p - m$, with $C_p$ its clamp
+measured \emph{in other targets} (62.3\kDN\ where none filled it) and $m$ a margin. A pixel is flagged from the first
+read at or above its limit, and its rate is the mean of its response-corrected group differences before that,
+\begin{equation}
+\hat F_p = \frac{1}{n_p}\sum_{k<n_p} \Delta_k Q_p, \qquad n_p = \#\{k : R^{\rm raw}_{k+1,p} < S_p\}\ (\ge 1).
+\end{equation}
+A box's flux is $\sum_{p\in\rm box}\hat F_p$, and its depth at margin $m$ is compared with its depth at
+$m = 12\kDN$, fitting the difference series so the noise the two share cancels. Three flag shapes: the pixel alone
+(\emph{own}), the pixel and its 8 neighbours (\emph{grow}, the pipeline today), and every pixel of the box from the
+group in which its first pixel passes its limit (\emph{box}, $n_p = \min_{q\in\rm box} n_q$).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{saturation_cut_margin.png}
+\caption{Depth change against how far below each pixel's clamp the limit sits, for boxes whose peak passes
+30\kDN. Grey bands: $\pm10$ and $\pm20$\,ppm. Dotted: curve only; solid: also removing the model's charge movement
+(wells, coupling, spill onset) block by block.}
+\label{fig:margin}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+flags (limit = clamp $-$ 2\kDN) & TRAPPIST-1 (5 visits) & WASP-39 \\
+\midrule
+own pixel, curve & $-156\pm3$ & $-935\pm3$ \\
+own pixel, curve + charge movement removed & $-9\pm3$ & $-379\pm3$ \\
+pixel + 8 neighbours (pipeline) & $-20\pm4$ & $+204\pm1$ \\
+whole box & $+1\pm7$ & $+11\pm9$ \\
+\bottomrule
+\end{tabular}
+\caption{Depth change (ppm) when the limit moves from 12 to 2\kDN\ below the clamp. Within 1\kDN\ of the clamp even
+box flags fail ($-7$ to $-112$ and $-61$ to $-392$\,ppm).}
+\label{tab:limit}
+\end{table}
+
+\paragraph{What the test says.}
+\begin{itemize}
+\item \textbf{The limit is the clamp minus 2\kDN} (Fig.~\ref{fig:margin}, Table~\ref{tab:limit}): with box flags the
+depth moves by less than 20\,ppm for any limit 2--12\kDN\ below the clamp. That is $\approx$51--54\kDN\ in our levels
+for TRAPPIST-1's brightest pixels, and close to what CRDS already uses.
+\item \textbf{Flags must follow the extraction aperture, not a 3$\times$3 square.} Charge drifts from the brightest
+pixel into its row neighbours (wells, then spill onset). If a neighbour keeps groups the peak has lost, the box counts
+charge that belongs to the peak, and how much depends on the flux, so the transit sees it. The 3$\times$3 growth stops
+too close: WASP-39's drift of $+90$ to $+300$\,ppm is charge moving beyond it.
+\item \textbf{Removing the model's charge movement is not yet enough for own-pixel flags.} It fixes TRAPPIST-1
+($<10$\,ppm for margins $\ge2\kDN$) but not WASP-39. Pixel by pixel, once each block's trace position and width are
+fitted, it flattens the depth across rows ($+855\to+77$\,ppm in the row below the peak, TRAPPIST-1 o001), but 100--300\,ppm
+per pixel remain, and WASP-39's first group difference is over-corrected at the peak.
+\end{itemize}
+
+\paragraph{Reference file.} \code{make\_calibration\_limit\_ref.py} writes a file in the CRDS layout (NRS1, rows
+895--1154): $C_p - 2\kDN$ for the 230 pixels with measured clamps, the CRDS value elsewhere, and the measured clamps in
+an extra extension.
+
+%=====================================================================================================================
 \section{Limits and open questions}
 %=====================================================================================================================
 
@@ -710,9 +792,9 @@ third of the remaining near-fill misfit.
 level, not the response.
 \end{itemize}
 
-\paragraph{Recipe today.} Linearise with the near-fill curve (Table~\ref{tab:coef}); for each column keep the group
-differences while every pixel within 6 rows and one column is below 50\kDN\ (45\kDN\ to be conservative) and not full;
-extract with box sums or optimal weights.
+\paragraph{Recipe today.} Flag each pixel from the first read above its calibration limit (clamp $-$ 2\kDN, raw DN;
+Section~\ref{sec:limit}); stop every pixel of an extraction box at the first group any of its pixels is flagged;
+linearise with the near-fill curve (Table~\ref{tab:coef}); extract with box sums or optimal weights.
 
 %=====================================================================================================================
 \appendix
@@ -736,6 +818,10 @@ crds, matplotlib). Outputs go to \code{runs/prism\_multi/}.
 \item \textbf{Transit tests}, in this order (Table~\ref{tab:transit}):\\
   \code{box\_transit\_test.py}, \code{transit\_test\_bestmodel.py}, \code{box\_curve\_ceiling.py},\\
   \code{transit\_test\_nearfill.py}, \code{transit\_test\_weighted.py}.
+\item \textbf{Calibration limit} (Section~\ref{sec:limit}): \code{python prism\_multi/saturation\_cut.py A}
+  (clamps), \code{... E} (margin test; \code{B}, \code{C}, \code{D}: cuts in our levels, charge movement removed,
+  pixel depths by row), then \code{make\_calibration\_limit\_ref.py} $\to$
+  \code{runs/prism\_multi/ref/prism\_nrs1\_calibration\_limit.fits}.
 \item \textbf{Figures.} \code{model\_overview\_plots.py}; \code{plot\_depletion\_surface.py trappist1\_1331o001 161 current}.
 \end{enumerate}
 
@@ -754,6 +840,8 @@ spill onset, eq.~\ref{eq:spill} & \code{fill\_onset.onset\_columns} \\
 whitening and profiling of $F_p$ & \code{joint\_shared\_law.whiten\_ids} \\
 least squares from Gram matrices & \code{joint\_shared\_law.fitG} \\
 per-pixel term & \code{pixel\_shape.solve} \\
+clamp, limit, flag shapes & \code{saturation\_cut.part\_a}, \code{.clamp\_map}, \code{.grow}, \code{.part\_e} \\
+charge movement removed per block & \code{saturation\_cut.redistribution} \\
 \bottomrule
 \end{tabular}
 \end{center}

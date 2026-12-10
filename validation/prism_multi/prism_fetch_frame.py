@@ -39,9 +39,12 @@ KEYS = ('TARGPROP', 'DATE-OBS', 'TIME-OBS', 'PROGRAM', 'OBSERVTN', 'NGROUPS', 'N
         'READPATT', 'SUBARRAY', 'SUBSTRT1', 'SUBSTRT2', 'EXSEGNUM', 'INTSTART', 'INTEND', 'EXPSTART')
 
 
-def subarray(image, header):
+def subarray(image, header, ref_header=None):
+    """Cut the science subarray out of a reference image; ref_header gives the reference's own origin (the
+    saturation file covers rows 895-1154 only, SUBSTRT2 = 895)."""
     if image.shape[-2:] != (header['SUBSIZE2'], header['SUBSIZE1']):
-        r0, c0 = header['SUBSTRT2'] - 1, header['SUBSTRT1'] - 1
+        rs, cs = (ref_header.get('SUBSTRT2', 1), ref_header.get('SUBSTRT1', 1)) if ref_header is not None else (1, 1)
+        r0, c0 = header['SUBSTRT2'] - rs, header['SUBSTRT1'] - cs
         image = image[..., r0:r0 + header['SUBSIZE2'], c0:c0 + header['SUBSIZE1']]
     return image
 
@@ -92,7 +95,8 @@ def reduce(path, out, BIN):
                         mid_time=int_mid[:nb*BIN].reshape(nb, BIN).mean(1), first_int=first + np.arange(nb)*BIN,
                         block=BIN, clip=CLIP, superbias=SB,
                         mask_dq=subarray(fits.getdata(refs['mask'], 'DQ'), header),
-                        saturation=subarray(fits.getdata(refs['saturation'], 'SCI'), header),
+                        saturation=subarray(fits.getdata(refs['saturation'], 'SCI'), header,
+                                            fits.getheader(refs['saturation'])),
                         references=json.dumps({k: Path(v).name for k, v in refs.items()}),
                         header=json.dumps({k: header.get(k) for k in KEYS}))
     os.replace(part, out)
