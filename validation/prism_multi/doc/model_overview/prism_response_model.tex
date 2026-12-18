@@ -2,6 +2,7 @@
 \usepackage[margin=2.2cm]{geometry}
 \usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref,caption,float,enumitem,array}
 \usepackage[round]{natbib}
+\usepackage{rotating}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,shapes.geometric,patterns}
 \hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black}
@@ -29,7 +30,7 @@
 \title{The response of NIRSpec PRISM pixels to bright spectra:\\
 a physical model of the ramps, learned from stars}
 \author{Working document, \code{validation/prism\_multi} (branch \code{refactor/consolidation})}
-\date{9 December 2026}
+\date{9 December 2026; section~\ref{sec:status} and the figures there updated 17 December 2026}
 
 \begin{document}
 \maketitle
@@ -49,6 +50,13 @@ differences of 17 visits of 13 stars; TRAPPIST-1 (five visits) and WASP-39 are n
 every group difference gives the same transit depth within the noise (about 25\,ppm per group difference for
 TRAPPIST-1) for columns up to 38\kDN, and up to 50\kDN\ in TRAPPIST-1's saturating columns, both for box sums and
 for noise-weighted extraction.
+
+\noindent\textbf{Update, 17 December.} Section~\ref{sec:status} describes the model as the pipeline now applies it. The
+model now reads each pixel's \emph{recorded} level and adds each pixel's own response term. The zero group counts as
+one more read, and the reads are weighted by errors measured on 85 transits. Hot pixels and their interpixel
+capacitance are removed. On the ramps the applied model leaves 1--30\DN. WASP-39\,b's spectrum follows NIRISS SOSS
+below 2.8\,\textmu m and NIRSpec G395H above it. Against G395H it is offset by $-72$\,ppm, where the Carter \& May (2024)
+PRISM spectrum is offset by $+156$\,ppm.
 \end{abstract}
 
 \tableofcontents
@@ -189,10 +197,18 @@ X_k = R_k - R_1 + (R_2 - R_1),\qquad k = 1,\dots,N_g ,
 i.e.\ the zero is placed one group difference before the first read (the charge collected during the first group
 is taken equal to the first group difference). The group differences are $\Delta_k X = X_{k+1}-X_k$, $k=1..N_g-1$.
 
+\noindent\fbox{\parbox{0.97\textwidth}{\small\textbf{Superseded (convention change, 13 December).} The pipeline no
+longer uses eq.~\ref{eq:levels}. It reads the curve at the \emph{recorded} level $X_k = R_k$, the raw value minus the
+superbias and the background rows, counted from the reset. The rebuilt zero put WASP-39's brightest pixels
+2--5.5\kDN\ too low, and its saturated bins came out up to 1800\,ppm too shallow. The shared law was refitted on
+recorded levels (section~\ref{sec:status}).}}
+
 \paragraph{Bad pixels.} A pixel is flagged if its first group difference departs from the median $m$ of the
 columns $\pm1,\pm2$ by more than $8\max(1.4826\,\mathrm{MAD}, 0.15|m|)+30$\DN; its ramp is replaced by the median of
 those four columns. The hot columns 124--126, 129--131 and 256--258 are not flagged but are excluded from the fit
-(with their $\pm1$ neighbours).
+(with their $\pm1$ neighbours). \emph{In the pipeline today these ``hot columns'' are single hot pixels and are
+treated as bad pixels. The search runs on the unrepaired median ramp, and the neighbours' coupled charge is
+removed (section~\ref{sec:hot}).}
 
 \subsection{Which pixels and group differences enter the fit}
 \label{sec:validity}
@@ -771,11 +787,282 @@ per pixel remain, and WASP-39's first group difference is over-corrected at the 
 \end{itemize}
 
 \paragraph{Reference file.} \code{make\_calibration\_limit\_ref.py} writes a file in the CRDS layout (NRS1, rows
-895--1154): $C_p - 2\kDN$ for the 230 pixels with measured clamps, the CRDS value elsewhere, and the measured clamps in
-an extra extension.
+895--1154): $C_p - 2\kDN$ for the 230 pixels with measured clamps and the measured clamps in an extra extension. Every
+other pixel gets one constant, $59.0\kDN$ raw: the median clamp minus 2\kDN\ minus twice the pixel-to-pixel spread
+(0.67\kDN), so that no measured pixel would sit within 1\kDN\ of its clamp. The CRDS values do follow the clamps
+(rank correlation 0.48) but would leave 3.9\% of the measured pixels within 1\kDN\ of theirs.
+
+\paragraph{Pixels off the trace.} The same reasoning sets the response there: the common curve, with the per-pixel
+term at zero. Our per-pixel term is real (the two halves of the visits give the same pattern, rank correlation
+0.6--0.7; 0.24\% at 20\kDN), but the CRDS per-pixel structure does not predict it (rank 0.10 for 0022, 0.00 for 0024;
+0.09 between the two files), its spread is 2--4 times larger (0.56 and 1.05\% at 20\kDN) and identical on and off
+the trace, and the median of 0024 corrects 7.7\% at 20\kDN\ where ours corrects 5.4\%. Off-trace SUB512 pixels
+stay below 1\kDN\ in all 23 visits, so for these transits the choice changes depths by $\sim$1\,ppm; it matters for
+targets or positions that light those pixels, which stars have not yet tested.
+
+%=====================================================================================================================
+\section{The model as a pipeline step: status on 17 December}
+\label{sec:status}
+%=====================================================================================================================
+
+Sections~\ref{sec:data}--\ref{sec:limit} describe the model and its tests as of 9 December. Since then it has become
+a pipeline step that turns every pixel's ramp into a rate, and running that step on the three held-out transits
+(TRAPPIST-1\,e and h, WASP-39\,b) changed six things. Each was found on the data and is explained below. The physics of
+sections~\ref{sec:model}--\ref{sec:fit} still holds. What changed is the level the curve reads, a per-pixel term,
+which reads enter a pixel's rate, and how bad pixels are found. Figure~\ref{fig:workflow} follows one pixel through the
+step, from its counts to its corrected rate.
+
+\begin{sidewaysfigure}[p]
+\centering
+\includegraphics[width=\textheight]{fig_workflow.pdf}
+\caption{The model as a pipeline step. The shaded band runs for every block of integrations and every pixel: read the
+counts (1), subtract superbias and background to get recorded levels (2), repair bad pixels and remove hot pixels'
+IPC (3), linearise every read with the shared curve and the pixel's own term (4), form the group differences and the
+zero group (5), remove the charge the model moves between rows (6), take the weighted mean of the reads (7), and sum
+the rates over each bin's box for the light curves (8). Tags on the steps give their inputs. Grey inputs (V) are fixed
+once per visit from the median ramp, so they cannot follow the transit. Sand inputs (T) are learned on other stars.}
+\label{fig:workflow}
+\end{sidewaysfigure}
+
+\paragraph{Inside steps 4--6: the order of events in a pixel.} Figure~\ref{fig:linearisation} separates what happens in
+the detector during one group interval from what the pipeline does to undo it. In the detector, light arrives first,
+spread across the rows by the trace profile. How much of it a pixel collects depends on its collecting area at that
+moment. The area is set by the charge the pixel and its neighbours already hold: a fuller pixel has a shallower well,
+so its edges move in and the light near them goes next door. After collection, part of each pixel's new charge moves on
+to its neighbours: coupling, the spill onset near full, and a small drift in a fixed direction. Only then is the
+pixel's total charge read, as a voltage. Because the capacitance grows as the pixel fills, the recorded level falls
+behind the charge: that is the non-linearity, and it acts last. The pipeline undoes the steps in reverse order. It
+first converts each recorded level to charge with the curve and the pixel's own term, read by read. It then takes the
+group differences, and subtracts the charge the model moves during each interval. That movement is computed from the
+recorded levels of the pixel and its neighbours (which set the areas and flows), with the light and the edge light
+taken from the visit's median ramp. What remains is the light each interval saw, which should be the same for every
+read.
+
+\begin{sidewaysfigure}[p]
+\centering
+\includegraphics[width=\textheight]{fig_linearisation.pdf}
+\caption{How one pixel's reads become light. Top: the forward model of one group interval~$k$, in the order things
+happen in the detector. (1)~Light arrives with the trace profile. (2)~The collecting area is set by the charge already
+stored. (3)~The electrons collected are the light over that area. (4)~Part of the new charge moves to the neighbours.
+(5)~The stored charge is read as a voltage, through the non-linear curve. Areas and flows use the mid-interval level
+$\bar u_k$. Bottom: the pipeline's inverse, in reverse order. (A)~Each read is converted to charge, pixel by pixel.
+(B)~The area changes and the charge movement are rebuilt from the recorded levels, with the light from the median
+ramp. (C)~What is left is the light of each interval. (D)~The reads are averaged with weights.}
+\label{fig:linearisation}
+\end{sidewaysfigure}
+
+\subsection{What changed, and why}
+
+\begin{enumerate}
+\item \textbf{Recorded levels} (13 December). The curve now reads each pixel's recorded level, as the
+box above eq.~\ref{eq:levels} says. The shared law (curve, flows and drift, called M2) was refitted on recorded levels
+with the same training visits (\code{runs/prism\_multi/diff/retrain\_recorded.npz}). Figure~\ref{fig:curve-now} shows
+that the curve itself barely moved: within 0.13\% of the charge at every level. The bias came from where each pixel's
+level started.
+\item \textbf{Flow validity fixed once per visit.} The flows decided per block which group differences were valid. With
+recorded levels, WASP-39's brightest pixels sit at the 50\kDN\ ceiling in some blocks and not in others. The per-block
+choice then switched the light of a $13\times3$ region on and off, moving 2--8\% of a column into its neighbour.
+Validity and light are now fixed from the median ramp, like the flags.
+\item \textbf{Each pixel's own response term} $f_p$. Each pixel departs from the shared curve by a term that is
+piecewise linear in level, with knots at 0, 20, 30, 36 and 42\kDN:
+\begin{equation}
+Q_p(X) = X\,\big[1 + \textstyle\sum_n c_n u^n + f_p(\min(X, X^{\max}_p))\big].
+\end{equation}
+It is fitted on 99 other visits at the usual trace position, with TRAPPIST-1 and WASP-39 held out, under a prior of
+0.3\% per 10\kDN. Above the highest level its training light reached ($X^{\max}_p$) it is held constant. It carries the
+pattern that November's per-column ``slope factor'' only approximated, and it sits in the brightest pixel of each
+column.
+\item \textbf{Per-pixel flags.} A pixel is flagged from the first read past the 50\kDN\ calibration limit, together
+with every pixel within 2 rows and 1 column (``grow $5\times3$''), from the same group on. The reference step, called
+\emph{box flags}, stops all three columns of a bin.
+\item \textbf{The zero group is a read.} The charge between the reset and the first read joins the group differences
+in a weighted mean (below). It is divided by $a$, its charge relative to one group difference (0.988 for WASP-39,
+0.992 for TRAPPIST-1), after subtracting the row's reset level $\beta$ in that block. A guard drops a zero group that
+is not light: one with $|Z/a - G_1| > 0.35\,G_1 + 100$\DN.
+\item \textbf{Bad pixels on the raw median ramp, hot pixels, and IPC} (16--17 December; section~\ref{sec:hot}).
+\end{enumerate}
+
+\subsection{The ramps under the applied model}
+
+Figure~\ref{fig:ramp-now} shows the median ramps of the brightest column of each target whose peak keeps all four
+group differences below the limit: TRAPPIST-1\,e column 120 (peak 49.9\kDN) and WASP-39 column 141 (49.1\kDN). Each
+pixel's model is its linearised level, fitted with one start level and one light per group:
+\begin{equation}
+Q_p(X_{k,p}) = q_{0,p} + F_p\,k + \sum_{j<k}\mathcal{M}_{j,p},
+\end{equation}
+with $\mathcal M$ the modelled charge moved into $p$ (wells, coupling, spill onset), then inverted back to a level.
+The applied model leaves 1--5\DN\ on TRAPPIST-1's peak and at most 16\DN\ on its neighbours. On WASP-39 it leaves at
+most 15\DN\ on the peak and 22--29\DN\ on the row above it (0.1\% of 28\kDN). The same curve without the charge
+movement misses by 100--300\DN, with opposite signs on the peak and its neighbours: charge moves from the peak to the
+rows beside it, and the curve alone cannot follow that.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_ramp_latest.png}
+\caption{Median ramps of the brightest fully valid columns of TRAPPIST-1\,e (left pair) and WASP-39\,b (right pair),
+with the model the pipeline applies: shared curve M2 on recorded levels, plus each pixel's $f_p$, plus the M2 charge
+movement. Neither target was used in training. Solid lines are the applied model and dotted lines the same curve
+without the charge movement. Bottom: model minus data. Group 0 is the zero read.}
+\label{fig:ramp-now}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{fig_curve_latest.png}
+\caption{The share of the charge that is not recorded, $Q/X-1$. The shared curve now (orange, recorded levels) and
+the 9 December curve (dash-dot, rebuilt levels) agree within 0.13\% of the charge. The band holds 5--95\% of the
+trained pixels with their own term $f_p$ added: about $\pm$0.7\% at 10\kDN\ and $\pm$1.4\% at 40--50\kDN. CRDS 0022
+corrects 55--70\% as much as both curves.}
+\label{fig:curve-now}
+\end{figure}
+
+\subsection{The estimator, pixel by pixel}
+
+For each pixel and each block of integrations the rate is a weighted mean of its reads:
+\begin{equation}
+\mathrm{rate}_p = w_{0,p}\,\frac{Q_p(Z_p) - \beta}{a} \;+\; \sum_{k} w_{k,p}\,\big(\Delta_k Q_p - \mathcal{M}_{k,p}\big),
+\qquad \sum_k w_{k,p} = 1 ,
+\end{equation}
+with $w_{k,p} = 0$ for flagged group differences. The weights are set once per visit from the median ramp, as the
+flags are, so they cannot follow the transit. A read's weight is $1/\sigma_k^2$, where $\sigma_k$ is the error of that
+read on the \emph{transit's change} of the light:
+\begin{equation}
+\sigma_k^2 = \big(\delta\, s(X_k)\, c_k\big)^2 + \kappa\,\frac{n_k^2}{N_{\rm eff}} + [\text{zero group only: an offset
+term}] .
+\end{equation}
+Here $\delta$ is the depth, $c_k$ the read's charge, $s(X)$ how far a read's depth scatters at level $X$, $n_k^2$ the
+read's photon and read noise, and $N_{\rm eff}$ the number of integrations weighted by the transit's contrast. $s(X)$ was
+\emph{measured} on 85 training transits: per read, the slope of $\ln$(read) against $\ln$(white light of all other
+pixels), with a random-effects fit by level. TRAPPIST-1 uses its own 17 training visits and other targets use the 68
+other visits. In TRAPPIST-1's shallow transits the noise on the change outweighs the response errors, so its weights
+even out (Figure~\ref{fig:weights}). WASP-39's brightest pixels lean on the zero group, collected at 0--28\kDN\ where
+the response is best known.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_read_weights.png}
+\caption{Read weights for four pixel groups: grey is the 13 December stand-in and orange is measured on transits.
+Right: the parts of each read's error on the transit's change. Below each read is the range of levels it is collected
+over.}
+\label{fig:weights}
+\end{figure}
+
+Against the box-flag step, this estimator makes the depth errors 0.85 (TRAPPIST-1) and 0.90 (WASP-39) as large in
+flagged bins, and 0.95--0.96 elsewhere. The light-curve residuals shrink by the same factors, and no red noise appears.
+
+\subsection{Hot pixels and their interpixel capacitance}
+\label{sec:hot}
+
+\paragraph{Intuition.} A hot pixel collects dark current: a constant signal that does not dim during transit. If it
+stays in a column's sum, that column's transit is diluted by the hot pixel's share of the column's signal. Each pixel
+also shows 0.5--0.6\% of its neighbours' signal through interpixel capacitance (IPC), so the four pixels around a hot
+pixel carry a small transit-free signal of their own.
+
+\paragraph{What went wrong.} The bad-pixel search ran on the median ramp \emph{after} it had been repaired, so it found
+almost nothing. Every hot pixel without a DQ flag stayed in the blocks the light curves come from. Examples are row 6
+column 339, at 3077\DN/group or 2.4 times that column's light, and row 21 column 345, at 1732\DN/group. Each cut its
+column's transit roughly in half, and the column screen then dropped that column. The hot pixels are fixed to the
+detector: the same 15 in every visit, plus 3 in TRAPPIST-1.
+
+\paragraph{Fix.} Bad pixels are now found on the unrepaired median ramp, and the same mask repairs the median ramp and
+every block, with each bad pixel replaced from its row neighbours. A lit pixel that fails the zero-group guard is
+treated as bad too (TRAPPIST-1 row 14 column 125, about 20\kDN\ above its charge). For each hot pixel $h$, with excess
+ramp $E_h(t) = X^{\rm raw}_h - X^{\rm fixed}_h$, the coupled charge
+\begin{equation}
+\Delta X_q = \alpha_{q-h}\,E_h,\qquad \alpha_{\rm up,down,left,right} = 0.0051,\ 0.0053,\ 0.0064,\ 0.0056,
+\end{equation}
+is subtracted from its four nearest neighbours $q$, in the median ramp and in every block. This applies only to
+off-trace pixels dominated by dark current: excess above 100\DN/group and more than twice their light. Around the hot
+pixels the neighbours' excess falls from 6--20\DN/group to under 1\DN/group.
+
+\paragraph{Result.} The column screen now drops no column in WASP-39 or TRAPPIST-1\,h, and drops only the noisy edge
+column 63 in TRAPPIST-1\,e. The bins that had been skipped return: 137 in WASP-39 (was 133), 135 in each TRAPPIST-1
+visit (was 131 and 132). Two bins in WASP-39's CO$_2$ band were too shallow: 4.37\,\textmu m by 1230\,ppm and
+4.50\,\textmu m by 1430\,ppm (Figure~\ref{fig:co2}). Over 3.9--5.0\,\textmu m, each bin's difference from the mean of
+its four neighbours, divided by its error, now has an rms of 1.09 (was 1.38), close to 1.12 at 2--3.9\,\textmu m.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{co2_band_stages.png}
+\caption{WASP-39\,b's CO$_2$ band at three stages: hot pixels left in the blocks and their columns dropped (grey);
+hot pixels replaced (orange); and their IPC also removed (blue). The two marked bins held the dropped columns 337--339
+and 352--354.}
+\label{fig:co2}
+\end{figure}
+
+\subsection{Spectra}
+
+Figure~\ref{fig:spectra} shows the three transmission spectra from version 4 (emcee depths). WASP-39's depths are
+offset by 27\,ppm to match SOSS at 2.0--2.8\,\textmu m. Against our own SOSS reference over 0.86--2.06\,\textmu m,
+WASP-39 scatters by 102\,ppm in 0.04\,\textmu m bins and 41\,ppm in 0.2\,\textmu m bins. The box-flag step gave 187 and
+79\,ppm.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{full_spectra_now.png}
+\caption{Transmission spectra, version 4, after the hot-pixel and IPC fixes (blue), and before them (grey). WASP-39
+has NIRISS SOSS seen through the PRISM line profile overlaid.}
+\label{fig:spectra}
+\end{figure}
+
+\paragraph{Against Carter \& May (2024).} The Zenodo record of the ERS data synthesis (10161743) gives R100 spectra from
+every mode with a uniform light-curve analysis, plus PRISM spectra with and without a dilution correction for
+saturation. Their PRISM bins have almost our widths, with centres about 0.3 of a bin away. We compare with their
+fixed-limb-darkening products, averaging their SOSS and G395H R100 spectra over each PRISM bin. No offsets are applied
+(Figures~\ref{fig:cm}, \ref{fig:cm-diff}; Table~\ref{tab:cm}).
+
+\begin{table}[H]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrr}
+\toprule
+ & mean & rms & $\chi^2/n$ & typical error \\
+\midrule
+Carter \& May PRISM $-$ SOSS (0.6--2.8\,\textmu m) & $+63$ & 142 & 4.13 & 59 \\
+ours $-$ SOSS & $+86$ & 123 & 2.51 & 64 \\
+Carter \& May PRISM $-$ G395H (2.7--5.2\,\textmu m) & $+156$ & 168 & 1.51 & 132 \\
+ours $-$ G395H & $-72$ & 331 & 1.09 & 263 \\
+\midrule
+ours $-$ C\&M PRISM, 0.6--2.1\,\textmu m & $+30$ & 101 & & \\
+ours $-$ C\&M PRISM, 2.1--3.0\,\textmu m & $-127$ & 120 & & \\
+ours $-$ C\&M PRISM, 3.0--4.0\,\textmu m & $-238$ & 163 & & \\
+ours $-$ C\&M PRISM, 4.0--5.3\,\textmu m & $-231$ & 426 & & \\
+\bottomrule
+\end{tabular}
+\caption{WASP-39\,b, PRISM against the other modes of Carter \& May (2024). Means are weighted; all values in ppm; $\chi^2/n$ is about the mean.}
+\label{tab:cm}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Below 2.8\,\textmu m} both PRISM spectra sit 60--90\,ppm above SOSS. Ours scatters less about it
+($\chi^2/n$ 2.5 against 4.1), with no dilution correction. Both rise by 200--300\,ppm above SOSS beyond 2.5\,\textmu m,
+so that rise is common to both PRISM reductions.
+\item \textbf{Above 2.7\,\textmu m} their PRISM spectrum sits 100--280\,ppm above G395H everywhere. Ours is closer:
+$-$100 to $-$150\,ppm at 2.7--3.75\,\textmu m and about 0 at 3.75--4.25\,\textmu m. It drifts low above
+4.25\,\textmu m, to $-310\pm130$\,ppm at 4.75--5.0\,\textmu m.
+\item \textbf{Our red errors are 2--3 times theirs} (1.2 times at the blue end, 1.9 at 3--4\,\textmu m, 2.7 at
+4--5\,\textmu m), and our scatter about G395H matches them ($\chi^2/n=1.09$). Section~\ref{sec:limits} gives the cause.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{wasp39_vs_carter_may.png}
+\caption{WASP-39\,b: our PRISM spectrum (version 4, blue) against Carter \& May's PRISM spectrum (squares; crosses are
+the dilution-corrected values in their saturated bins) and their R100 SOSS, NIRCam and G395H spectra (steps). Bottom:
+ours minus their PRISM spectrum, interpolated to our bin centres; shading marks their saturated bins.}
+\label{fig:cm}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{wasp39_prism_minus_soss_g395h.png}
+\caption{PRISM minus SOSS (top) and minus G395H (bottom), for Carter \& May's PRISM spectrum (grey squares) and ours
+(blue), each on its own bins. Large symbols are weighted means over 0.25\,\textmu m.}
+\label{fig:cm-diff}
+\end{figure}
 
 %=====================================================================================================================
 \section{Limits and open questions}
+\label{sec:limits}
 %=====================================================================================================================
 
 \begin{itemize}
@@ -790,11 +1077,22 @@ brightest columns pass at a 45\kDN\ ceiling but give $\chi^2 = 8$ for 1 degree o
 third of the remaining near-fill misfit.
 \item \textbf{First group difference.} For faint WASP-39 columns it is $-435$\,ppm off under every response: the reset
 level, not the response.
+\item \textbf{Rows summed without weights} (17 December). The pipeline adds all 24 rows of each column with equal
+weight. Of those, 4--6 hold 90\% of the light. At 4--5\,\textmu m a column collects about 600\DN\ per group, so the
+read noise of the unlit rows exceeds the photon noise. This is why our red errors are 2--3 times Carter \& May's.
+Optimal or profile-limited extraction over rows, with no column dropped, is the next step. Section~\ref{sec:transit}
+shows that optimal weights keep charge moving between rows cancelled, while profile weights do not.
+\item \textbf{Spill beyond $\pm2$ rows in WASP-39.} With per-pixel flags and grow $5\times3$, WASP-39's flagged bins
+sit $+98\pm14$\,ppm above SOSS. Two pixels per column fill there, and their spill runs 5--8 rows along the column.
+\item \textbf{The red drift against G395H}, $-310\pm130$\,ppm at 4.75--5.0\,\textmu m, needs the smaller red errors
+before it can be told from noise.
 \end{itemize}
 
-\paragraph{Recipe today.} Flag each pixel from the first read above its calibration limit (clamp $-$ 2\kDN, raw DN;
-Section~\ref{sec:limit}); stop every pixel of an extraction box at the first group any of its pixels is flagged;
-linearise with the near-fill curve (Table~\ref{tab:coef}); extract with box sums or optimal weights.
+\paragraph{Recipe today.} Flag each pixel from the first read past the 50\kDN\ calibration limit, together with the
+pixels within 2 rows and 1 column. Find bad pixels on the raw median ramp, replace them from their row neighbours, and
+remove the IPC of hot pixels. Linearise every read on recorded levels with the shared curve M2 plus each pixel's $f_p$,
+and remove M2's charge movement with validity fixed from the median ramp. Take each pixel's rate as the weighted mean
+of its zero group and unflagged group differences, using the measured read weights (section~\ref{sec:status}).
 
 %=====================================================================================================================
 \appendix
@@ -823,6 +1121,16 @@ crds, matplotlib). Outputs go to \code{runs/prism\_multi/}.
   pixel depths by row), then \code{make\_calibration\_limit\_ref.py} $\to$
   \code{runs/prism\_multi/ref/prism\_nrs1\_calibration\_limit.fits}.
 \item \textbf{Figures.} \code{model\_overview\_plots.py}; \code{plot\_depletion\_surface.py trappist1\_1331o001 161 current}.
+\item \textbf{Pipeline step (section~\ref{sec:status})}, per visit, with \code{PRISM\_LEVELS=recorded}:
+  \code{flag\_pipeline.py extract <visit>}; \code{read\_weight\_calib.py full <visit>};
+  \code{flag\_pipeline\_fit.py white}, \code{white\_mcmc}, \code{diff}, \code{spec}, \code{spec\_zcal};
+  \code{read\_weight\_calib.py full\_compare}; \code{flag\_pipeline\_plots.py}. The whole chain is
+  \code{runs/prism\_multi/pipeline/rerun\_ipc.sh}. Products: \code{runs/prism\_multi/pipeline/calib/full\_<visit>.\{npz,txt\}}.
+\item \textbf{Figures of section~\ref{sec:status}}, from \code{prism\_multi/doc/model\_overview/scripts/}:
+  \code{ramp\_latest.py}, \code{curve\_latest.py}, \code{co2\_band\_stages.py}, \code{full\_spectra.py},
+  \code{wasp39\_vs\_carter\_may.py}, \code{wasp39\_prism\_minus\_soss\_g395h.py}; \code{read\_weight\_figures.py weights}
+  gives Figure~\ref{fig:weights}. The Carter \& May CSVs come from \code{carter\_may\_fetch.py}, which reads only those
+  members of the 1.7\,GB Zenodo zip with HTTP range requests, into \code{runs/prism\_multi/external/carter\_may/}.
 \end{enumerate}
 
 \noindent Where each equation lives:
@@ -868,6 +1176,8 @@ D_k & transit depth measured from group difference $k$ \\
 \begin{thebibliography}{9}
 \bibitem[Argyriou et al.(2023)]{argyriou} Argyriou, I., et al.\ 2023, A\&A, 680, A96,
 \emph{The brighter-fatter effect in the JWST MIRI Si:As IBC detectors I.}
+\bibitem[Carter \& May et al.(2024)]{cartermay} Carter, A.\,L., May, E.\,M., et al.\ 2024, Nature Astronomy, 8, 1008,
+\emph{A benchmark JWST near-infrared spectrum for the exoplanet WASP-39\,b}; data: Zenodo 10161743.
 \end{thebibliography}
 
 \end{document}

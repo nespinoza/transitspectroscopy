@@ -12,6 +12,8 @@ scored on them. Afterwards the 50-kDN misfit breakdown of fill_diag.py is repeat
   differences next to a full pixel, ceilings up to 55 kDN)
 Output: runs/prism_multi/diff/fill_onset.txt, .npz
 """
+import os
+
 import numpy as np
 
 import crds_compare as CC
@@ -26,6 +28,7 @@ C_OR = [CC.NP, CC.NP + 1, CC.NP + 2]                                  # onset al
 C_OC = [CC.NP + 3, CC.NP + 4, CC.NP + 5]                              # along columns
 NP = CC.NP + 6
 OUT_TAG = ''
+OLD = None
 FLOW = [c for c in LS.BASE if c not in SL.C_CUR]
 lines = []
 
@@ -113,6 +116,8 @@ def main():
                     f'{spill(tha[C_OR], x)*100:+.2f}' for x in grid)
             if C_OC[0] in cols:
                 txt += '   cols ' + ' '.join(f'{spill(tha[C_OC], x)*100:+.2f}' for x in grid)
+            if OLD is not None and f'{lf:.0f}|{name}|train' in OLD.files:
+                txt += f'   [previous 23-visit fit on this held-out: {SL.chiG(Gte, nte, OLD[f"{lf:.0f}|{name}|train"]):8.5f}]'
             log(txt)
             saved[f'{lf:.0f}|{name}'] = tha
             saved[f'{lf:.0f}|{name}|train'] = th
@@ -127,4 +132,8 @@ if __name__ == '__main__':
         FL.validity = validity_filled
         CEILINGS = (38e3, 45e3, 50e3, 55e3)
         OUT_TAG = '_filled'
+    if os.environ.get('PRISM_ARCHIVE'):
+        f = OUT/f'fill_onset{OUT_TAG}.npz'
+        OLD = np.load(f) if f.exists() else None
+        OUT_TAG += '_arch'
     main()

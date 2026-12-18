@@ -69,6 +69,8 @@ def whiten_ids(P, y, cols):
         yw.append(U[..., 0].ravel())
         Aw.append(U[..., 1:].reshape(-1, U.shape[-1] - 1))
         pw.append(np.repeat(ids[m], n))
+    if not yw:                                   # nothing selected (e.g. a faint visit whose only 'lit' pixels are flagged)
+        return dict(y=np.zeros(0), A=np.zeros((0, len(cols))), pid=np.zeros(0, int))
     return dict(y=np.concatenate(yw), A=np.concatenate(Aw), pid=np.concatenate(pw))
 
 

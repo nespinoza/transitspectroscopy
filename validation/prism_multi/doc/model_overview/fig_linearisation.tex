@@ -1,0 +1,172 @@
+% How one pixel's reads become light: the forward physics of one group interval, and the pipeline's inverse.
+% Build: tectonic -X compile fig_linearisation.tex  ->  fig_linearisation.pdf (included by prism_response_model.tex)
+\documentclass[border=4pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,decorations.pathreplacing}
+\definecolor{curve}{HTML}{E07B39}
+\definecolor{flow}{HTML}{1F4E9C}
+\definecolor{spill}{HTML}{B23A2E}
+\definecolor{q1}{HTML}{E3E8EF}
+\definecolor{q2}{HTML}{C4CFDD}
+\definecolor{q3}{HTML}{94A6BE}
+\definecolor{sand}{HTML}{F2D9A6}
+\definecolor{zg}{HTML}{0E9F6E}
+\definecolor{drift}{HTML}{7A4FA0}
+\begin{document}
+\begin{tikzpicture}[
+  font=\footnotesize,
+  bx/.style={draw=black!55, rounded corners=3pt, fill=white, minimum width=4.1cm, minimum height=#1, inner sep=0pt},
+  bx/.default=5.0cm,
+  num/.style={circle, fill=#1, text=white, font=\scriptsize\bfseries, inner sep=1.3pt},
+  hd/.style={font=\footnotesize\bfseries, anchor=west, align=left},
+  capt/.style={font=\scriptsize, anchor=south, align=center, inner sep=0pt, text width=3.85cm},
+  nte/.style={font=\tiny, align=left},
+  ar/.style={-{Stealth[length=2.4mm]}, line width=1.1pt, black!70},
+  undo/.style={{Stealth[length=2mm]}-, dashed, line width=0.7pt, black!45},
+]
+\def\W{4.1}\def\G{0.5}
+
+% =============================================================== timeline: one group interval
+\begin{scope}[shift={(0,4.35)}]
+  \draw[black!60, line width=0.8pt] (-1.9,0) -- (20.4,0);
+  \foreach \x/\l in {-1.6/reset, 0.6/$R_0$, 7.0/$R_k$, 14.0/$R_{k+1}$, 19.8/$R_{N}$} {
+    \draw[black!60] (\x,-0.12) -- (\x,0.12); \node[font=\scriptsize, above] at (\x,0.12) {\l};
+  }
+  \fill[sand!70] (7.0,-0.09) rectangle (14.0,0.09);
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (7.0,-0.22) -- (14.0,-0.22)
+     node[midway, below=4pt, font=\scriptsize, align=center] {group interval $k$ (0.226\,s): the pixel goes from $X_k$ to $X_{k+1}$; areas and flows use the\\mid-interval level $\bar u_k = \tfrac12(X_k + X_{k+1})/60\,\mathrm{kDN}$ of the pixel and its neighbours};
+  \node[font=\tiny, black!60, align=center, below] at (-0.5,-0.15) {zero group: the same\\physics, from the reset};
+\end{scope}
+
+% =============================================================== forward lane: what the detector does
+\foreach \i in {1,...,5} {
+  \node[bx] (f\i) at ({(\i-1)*(\W+\G)}, 0) {};
+  \node[num=flow] (nf\i) at ($(f\i.north west)+(0.27,-0.27)$) {\i};
+  \coordinate (df\i) at ($(f\i.south west)+(0.3,1.75)$);
+}
+\foreach \i/\j in {1/2,2/3,3/4,4/5} \draw[ar] (f\i) -- (f\j);
+\node[font=\small\bfseries, flow, anchor=south west] at ($(f1.north west)+(0,0.12)$) {In the detector, during interval $k$ (the forward model)};
+
+% ---- 1. light arrives
+\node[hd] at ($(nf1.east)+(0.08,0)$) {Light arrives};
+\begin{scope}[shift={($(df1)+(0.1,0)$)}, x=0.55cm, y=2.3cm]
+  \foreach \r in {0,...,4} \draw[black!25, dashed] (\r*1.2,0) -- (\r*1.2,1.05);
+  \draw[black!25, dashed] (6,0) -- (6,1.05);
+  \fill[flow!12] plot[domain=0:6, samples=60] (\x, {exp(-0.5*((\x-3)/0.75)^2)+0.05*exp(-0.5*((\x-3)/2.2)^2)}) -- (6,0) -- (0,0) -- cycle;
+  \draw[flow, line width=1.1pt] plot[domain=0:6, samples=60] (\x, {exp(-0.5*((\x-3)/0.75)^2)+0.05*exp(-0.5*((\x-3)/2.2)^2)});
+  \draw[black!60] (0,0) -- (6.2,0);
+  \foreach \r/\l in {0/{-2},1/{-1},2/p,3/{+1},4/{+2}} \node[font=\tiny, black!60, below] at (\r*1.2+0.6,0) {\l};
+  \foreach \x in {1.5,2.4,3.0,3.6,4.5} \draw[-{Stealth[length=1.2mm]}, curve] (\x,1.32) -- (\x,1.08);
+\end{scope}
+\node[capt] at ($(f1.south)+(0,0.12)$) {trace profile $f(y)$ across the rows of one column (edges dashed); $F_p$ = its integral over pixel $p$};
+
+% ---- 2. collecting area
+\node[hd] at ($(nf2.east)+(0.08,0)$) {Collecting area};
+\begin{scope}[shift={($(df2)+(1.65,0.25)$)}, x=1.15cm, y=0.62cm]
+  \fill[sand!80] (0.35,0) rectangle (0.5,2.25); \fill[sand!80] (-0.5,0) rectangle (-0.35,2.25);
+  \draw[black!35, dotted, thick, domain=-0.5:0.5, samples=30] plot (\x,{3*\x*\x});
+  \draw[line width=1.1pt, domain=-1.45:-0.35, samples=30] plot (\x,{3*(\x+1)*(\x+1)});
+  \draw[line width=1.1pt, domain=-0.35:0.35, samples=30] plot (\x,{3*(\x*\x+0.3)});
+  \draw[line width=1.1pt, domain=0.35:1.45, samples=30] plot (\x,{3*(\x-1)*(\x-1)});
+  \foreach \e in {-0.5,0.5} \draw[dashed, black!45] (\e,-0.05) -- (\e,2.3);
+  \foreach \e in {-0.35,0.35} \draw[flow, line width=0.9pt] (\e,-0.05) -- (\e,2.3);
+  \node[font=\tiny] at (0,-0.35) {$p$ (fuller)};
+  \node[font=\tiny] at (-1,-0.35) {$p-1$}; \node[font=\tiny] at (1,-0.35) {$p+1$};
+\end{scope}
+\node[capt] at ($(f2.south)+(0,0.12)$) {stored charge makes $p$'s well shallower; its edges move by $s = H(\bar u_{p\pm1}) - H(\bar u_p)$; light in the strips (sand) goes next door};
+
+% ---- 3. electrons collected
+\node[hd] at ($(nf3.east)+(0.08,0)$) {Electrons collected};
+\node[font=\scriptsize, align=center] at ($(df3)+(1.65,1.75)$) {$F_p + \mathcal{W}_p$};
+\node[nte, align=center] at ($(df3)+(1.65,1.15)$) {light over the pixel's area\\at this moment};
+\node[font=\scriptsize, align=center] at ($(df3)+(1.65,0.35)$) {$\mathcal{W}_p = I^{+}_p\,s_{p,p+1} + I^{-}_p\,s_{p,p-1}$};
+\node[capt] at ($(f3.south)+(0,0.12)$) {$I^{\pm}_p$: light per unit length at each edge, from $f$; $s\approx0.04$ pixel for a 37\,kDN peak};
+
+% ---- 4. charge moves
+\node[hd] at ($(nf4.east)+(0.08,0)$) {Charge moves};
+\begin{scope}[shift={($(df4)+(-0.12,0.1)$)}, x=0.42cm, y=0.4cm]
+  \foreach \r/\f in {0/q1,1/q2,2/q3,3/q2,4/q1} \draw[black!35, fill=\f] (0,\r) rectangle ++(1.4,1);
+  \node[font=\tiny, white] at (0.7,2.5) {$p$};
+  \draw[-{Stealth[length=1.2mm]}, black!60, thick] (0.3,2.85) -- (0.3,3.75);
+  \draw[-{Stealth[length=1.2mm]}, black!60, thick] (0.3,2.15) -- (0.3,1.25);
+  \draw[-{Stealth[length=1.2mm]}, spill, thick] (0.75,2.85) -- (0.75,3.75);
+  \draw[-{Stealth[length=1.2mm]}, spill, thick] (0.75,2.15) -- (0.75,1.25);
+  \draw[-{Stealth[length=1.2mm]}, drift, thick] (1.15,2.85) -- (1.15,3.75);
+  \draw[-{Stealth[length=1.2mm]}, black!45] (1.4,2.7) to[bend right=50] (1.4,4.5);
+  \draw[-{Stealth[length=1.2mm]}, black!45] (1.4,2.3) to[bend left=50] (1.4,0.5);
+\end{scope}
+\node[nte, anchor=west] at ($(df4)+(0.72,1.05)$) {part of the \emph{new} charge\\leaves, more as $\bar u$ grows:\\[2pt]\textcolor{black!60}{$\blacksquare$} coupling $\mathcal{C}$ ($\pm1,\pm2$\\\phantom{$\blacksquare$} rows, $\pm1$ column)\\\textcolor{spill}{$\blacksquare$} spill onset $\mathcal{S}$ ($>$36\,kDN)\\\textcolor{drift}{$\blacksquare$} drift $\mathcal{D}$ (one way:\\\phantom{$\blacksquare$} $+1$ row, $+1$ column)};
+\node[capt] at ($(f4.south)+(0,0.12)$) {$\Delta_k Q_p = F_p + \mathcal{W}_p + \mathcal{C}_p + \mathcal{S}_p + \mathcal{D}_p$ what $p$ sends, its neighbours receive (charge is conserved)};
+
+% ---- 5. stored and recorded
+\node[hd] at ($(nf5.east)+(0.08,0)$) {Stored, then recorded};
+\begin{scope}[shift={($(df5)+(0.25,0)$)}, x=0.052cm, y=0.03cm]
+  \draw[->, black!60] (0,0) -- (58,0) node[above left, font=\tiny] {$Q$};
+  \draw[->, black!60] (0,0) -- (0,55) node[below right, font=\tiny] {$X$};
+  \draw[black!35, densely dotted] (0,0) -- (52,52);
+  \draw[curve, line width=1.3pt] plot[domain=0:50, samples=30] ({\x*(1+0.12607*(\x/60)+0.17515*(\x/60)^2-0.29624*(\x/60)^3+0.22862*(\x/60)^4)}, \x);
+  \draw[-{Stealth[length=1.3mm]}, flow, thick] (34.9,0) -- (34.9,31.6) -- (0,31.6);
+  \node[font=\tiny, flow, anchor=north] at (34.9,0) {$Q_{k+1}$};
+  \node[font=\tiny, flow, anchor=east] at (0,31.6) {$X_{k+1}$};
+\end{scope}
+\node[capt] at ($(f5.south)+(0,0.12)$) {$Q_{k+1} = Q_k + \Delta_k Q$ is read as a voltage; the capacitance grows as the pixel fills, so $X$ falls behind $Q$: the \emph{non-linearity}};
+
+% =============================================================== inverse lane: what the pipeline does
+\def\Y{-6.45}
+% layout of the inverse lane (right to left): b5 under f5, b34 under f3-f4, b12 under f1-f2, plus the rate
+\node[bx=4.3cm] (i1) at ({4*(\W+\G)}, \Y) {};
+\node[bx=4.3cm, minimum width={2*\W cm + \G cm}] (i2) at ({2.5*(\W+\G)}, \Y) {};
+\node[bx=4.3cm] (i3) at ({1*(\W+\G)}, \Y) {};
+\node[bx=4.3cm] (i4) at (0, \Y) {};
+\foreach \n/\b in {A/i1, B/i2, C/i3, D/i4} \node[num=curve!85!black] (n\n) at ($(\b.north west)+(0.27,-0.27)$) {\n};
+\draw[ar] (i1) -- (i2); \draw[ar] (i2) -- (i3); \draw[ar] (i3) -- (i4);
+\node[font=\small\bfseries, curve!80!black, anchor=south west] at ($(i4.north west)+(0,0.12)$) {In the pipeline, for every read (the inverse, in reverse order)};
+
+% ---- A. undo the non-linearity first
+\node[hd] at ($(nA.east)+(0.08,0)$) {Undo the non-linearity};
+\begin{scope}[shift={($(i1.south west)+(0.55,1.45)$)}, x=0.052cm, y=0.03cm]
+  \draw[->, black!60] (0,0) -- (55,0) node[above left, font=\tiny] {$X$};
+  \draw[->, black!60] (0,0) -- (0,58) node[below right, font=\tiny] {$Q$};
+  \draw[black!35, densely dotted] (0,0) -- (52,52);
+  \fill[curve, opacity=0.18] plot[domain=0:50, samples=25] (\x, {1.015*\x*(1+0.12607*(\x/60)+0.17515*(\x/60)^2-0.29624*(\x/60)^3+0.22862*(\x/60)^4)})
+     -- plot[domain=50:0, samples=25] (\x, {0.985*\x*(1+0.12607*(\x/60)+0.17515*(\x/60)^2-0.29624*(\x/60)^3+0.22862*(\x/60)^4)}) -- cycle;
+  \draw[curve, line width=1.3pt] plot[domain=0:50, samples=30] (\x, {\x*(1+0.12607*(\x/60)+0.17515*(\x/60)^2-0.29624*(\x/60)^3+0.22862*(\x/60)^4)});
+\end{scope}
+\node[capt] at ($(i1.south)+(0,0.12)$) {each read alone, per pixel: $Q_k = X_k[1 + c(X_k) + f_p(X_k)]$; then $\Delta_k Q = Q_{k+1} - Q_k$};
+
+% ---- B. rebuild the area and the movement from the recorded levels
+\node[hd] at ($(nB.east)+(0.08,0)$) {Rebuild the area and the charge movement};
+\node[font=\scriptsize, align=left, anchor=north west] at ($(i2.north west)+(0.35,-0.65)$) {
+  \textbf{from the recorded levels} of $p$ and its neighbours:\\
+  \quad $\bar u_k$ for every pixel $\Rightarrow$ edge shifts $s = H(\bar u_q) - H(\bar u_p)$,\\
+  \quad coupling, spill onset and drift fractions;\\[3pt]
+  \textbf{from the visit's median ramp} (fixed, so it cannot follow the transit):\\
+  \quad the light $F^{\rm obs}$ of every pixel and the edge light $I^{\pm}$\\
+  \quad from a two-Gaussian profile fitted to it;\\[3pt]
+  $\Rightarrow\ \mathcal{M}_k = \mathcal{W} + \mathcal{C} + \mathcal{S} + \mathcal{D}$, the charge moved into $p$ during $k$.};
+\node[capt, text width=8cm] at ($(i2.south)+(0,0.12)$) {no iteration: given the levels, every term is a known number times light};
+
+% ---- C. light per read
+\node[hd] at ($(nC.east)+(0.08,0)$) {Light per read (recovers 1)};
+\begin{scope}[shift={($(i3.south west)+(0.5,1.75)$)}, x=0.6cm, y=0.00014cm]
+  \draw[black!60] (-0.1,0) -- (4.9,0);
+  \fill[zg] (0,0) rectangle ++(0.6,11250);
+  \foreach \k/\h in {1/10700,2/10200,3/9100,4/8100} \fill[q3] (\k,0) rectangle ++(0.6,\h);
+  \foreach \k/\h in {1/11300,2/11220,3/11330,4/11260} \draw[flow, line width=1.1pt] (\k-0.07,\h) -- ++(0.74,0);
+  \node[font=\tiny, black!65, below] at (0.3,0) {$Z$};
+  \foreach \k in {1,...,4} \node[font=\tiny, black!65, below] at (\k+0.3,0) {$G_{\k}$};
+\end{scope}
+\node[capt] at ($(i3.south)+(0,0.12)$) {$G_k = \Delta_k Q - \mathcal{M}_k$, the light during interval $k$ (grey: the recorded $\Delta_k X$); the same for every $k$ if the model is right};
+
+% ---- D. rate
+\node[hd] at ($(nD.east)+(0.08,0)$) {The pixel's rate};
+\node[font=\scriptsize, align=center] at ($(i4.center)+(0,0.25)$) {$\mathrm{rate}_p = w_0 Z + \sum_k w_k G_k$\\[4pt]\tiny weights from each read's error\\\tiny on the transit's change;\\\tiny 0 for flagged reads};
+\node[capt] at ($(i4.south)+(0,0.12)$) {$Z = [Q(X_0) - \beta]/a$: the zero group, read from the reset ($\beta$ reset level, $a$ its share)};
+
+% links: which inverse step undoes which physical step
+\draw[undo] ($(f5.south)+(0.9,0)$) -- node[right, font=\tiny, black!55, align=left] {undoes\\5} ($(i1.north)+(0.9,0)$);
+\draw[undo] ($(f4.south)+(0.6,0)$) -- node[right, font=\tiny, black!55, align=left] {undoes\\4} ($(f4.south)+(0.6,-1.55)$);
+\draw[undo] ($(f3.south)+(-0.6,0)$) -- node[left, font=\tiny, black!55, align=right] {undoes\\2--3} ($(f3.south)+(-0.6,-1.55)$);
+\end{tikzpicture}
+\end{document}

@@ -66,13 +66,17 @@ def log(s=''):
     lines.append(s)
 
 
-def bad_mask(X):
+def bad_mask(X, exempt_hot=True):
+    """pixels whose first group difference is far from their row neighbours'. exempt_hot=True keeps the old
+    exemption of the HOT columns (they were skipped by box_cols); the pipeline (flag_pipeline.py) passes False, so
+    the hot pixels in them (rows 9/21/23 of columns 257/130/256) are replaced like any other bad pixel"""
     g = X[1] - X[0]
     nb = np.stack([np.roll(g, s, axis=1) for s in (-2, -1, 1, 2)])
     m = np.median(nb, axis=0)
     s = 1.4826*np.median(np.abs(nb - m), axis=0)
     bad = np.abs(g - m) > 8*np.maximum(s, 0.15*np.abs(m)) + 30
-    bad[:, FL.HOT] = False
+    if exempt_hot:
+        bad[:, FL.HOT] = False
     return bad
 
 
@@ -81,11 +85,22 @@ def fix(X, bad):
     return np.where(bad, Xn, X)
 
 
-def box_cols(lo, hi):
+def box_cols(lo, hi, skip_hot=True):
+    """3-column boxes. skip_hot=True leaves out the HOT columns 124-131 and 256-258 (old convention); skip_hot=False
+    keeps those same boxes and tiles the gaps they leave with further boxes from each gap's first column, so every
+    old bin stays as it was"""
     out = []
     for a, b in [(lo, 123), (132, 255), (259, hi)]:
         for c0 in range(a, b + 1 - W + 1, W):
             out.append(np.arange(c0, c0 + W))
+    if not skip_hot:
+        used = np.zeros(512, bool)
+        used[np.concatenate(out)] = True
+        free = np.where(~used[:hi + 1] & (np.arange(hi + 1) >= lo))[0]
+        for run in np.split(free, np.where(np.diff(free) > 1)[0] + 1):
+            for c0 in range(run[0], run[-1] + 1 - W + 1, W) if len(run) else []:
+                out.append(np.arange(c0, c0 + W))
+        out.sort(key=lambda x: x[0])
     return np.array(out)
 
 
@@ -135,7 +150,7 @@ def main():
             R = (z['blk'] - z['bgblk'][:, :, None])[:, :, FL.RW]
             sl = slice(SKIP, None) if i == 0 else slice(None)
             R = R[sl]
-            X = fix(R - R[:, :1] + (R[:, 1:2] - R[:, :1]), bad[None, None])
+            X = fix(FL.level_of(R, 1), bad[None, None])
             del R
             for n in NAMES:
                 Qc = RESP[n](X).sum(2)                                        # (nb, 5, 512) column sums

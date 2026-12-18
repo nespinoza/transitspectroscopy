@@ -24,7 +24,10 @@ SC, NC, LFILL = 6e4, 3, 38e3
 FIT_ROWS = np.arange(3, 21)
 GRID = np.array([5, 10, 20, 30])*1e3
 REACH, GAIN, RN = 6, 1.0, 7.0
-HELD = ('trappist1', 'wasp39')
+# held-out visits (prefixes): the original TRAPPIST-1 visits and WASP-39, plus 5 of the 22 archive TRAPPIST-1 visits
+# (one per program, both group counts, 2022-2025); the other 17 archive TRAPPIST-1 visits train (2026-12-11)
+HELD = ('trappist1_1331', 'trappist1_9256o013', 'wasp39', 'trappist1_01201o112', 'trappist1_01981o053',
+        'trappist1_02589o007', 'trappist1_06456o003', 'trappist1_09256o010')
 M = 3
 P2 = ('p1', 'p2')
 M1_TERMS = [(d, s, 'mean') for d in ('1 row', '2 rows', '1 col', 'diag') for s in P2]
@@ -52,7 +55,7 @@ def prepare(v, vf):
     sel[FIT_ROWS[0]:FIT_ROWS[-1] + 1, max(lo, 1):min(hi, 510) + 1] = True
     for a in (-1, 0, 1):
         sel[:, np.clip(FL.HOT + a, 0, 511)] = False
-    sel &= (Fobs > 20) & (ok.sum(0) >= 2)
+    sel &= (Fobs > 20) & (ok.sum(0) >= 2) & ~FL.dq_bad(vf[v])
     ok &= sel[None]
     return dict(X=X, ok=ok, sel=sel, F=Fobs)
 
