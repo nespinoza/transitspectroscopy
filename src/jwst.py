@@ -34,7 +34,8 @@ from . import instruments
 from .config import DEPRECATED_STAGE2_KEYWORDS, STAGE2_ARGUMENTS, ExtractionConfig
 from .core.linearity import SelfLinearity, fit_self_linearity, mean_ramp_sums
 from .core.charge_response import ChargeResponse
-from .jwst_references import charge_response_step, prepare_charge_response
+from .core.extraction import correct_profile, light_variance
+from .jwst_references import charge_response_step, exposure_summary, prepare_charge_response
 from .core.detector import (cc_uniluminated_outliers, correct_1f, get_last_minus_first,  # noqa: F401
                             get_loom, get_roeba, get_uniluminated_mask, group_1f_correct,
                             spill_filter, subtract_side_pedestal, tso_jump_flags)
@@ -1110,6 +1111,10 @@ class load(object):
 
         options = dict(self.charge_response_options)
         state = self.charge_response_state
+        for name in ('save_state', 'stop_after_state', 'user_state'):
+
+            options.pop(name, None)
+
         if options.pop('per_segment', False):
 
             # The state of this segment alone (what a pipeline step sees: one segment per call):
@@ -1312,7 +1317,12 @@ class load(object):
             ``exposure_flags`` (saturation flags set once per exposure, by majority over
             the integrations; default True) and ``per_segment`` (fix all of this from each
             segment's own median ramp instead of the exposure's, as a pipeline step that gets
-            one segment per call would; default False). Products carry ``chresp`` in their suffix. Cannot
+            one segment per call would; default False). For exposures whose segments do not fit
+            in memory together: ``save_state`` (path; an `exposure_summary` of the input ramps as
+            they reach the step is saved there; with ``stop_after_state`` the calibration stops
+            after saving it) and ``user_state`` (path or dict; the summary of the whole exposure,
+            `combine_exposure_summaries` of its parts, used instead of the input ramps to fix
+            the above). Products carry ``chresp`` in their suffix. Cannot
             be combined with ``self_linearity``. Default is None.
 
         calibration_limit : str
@@ -1357,7 +1367,8 @@ class load(object):
         self.charge_response = None
         self.charge_response_options = dict(parameters.get('charge_response', {}))
         unknown = set(self.charge_response_options) - {'refit_profile', 'spill_rows', 'spill_cols',
-                                                      'exposure_flags', 'per_segment'}
+                                                      'exposure_flags', 'per_segment', 'save_state',
+                                                      'stop_after_state', 'user_state'}
         if unknown:
 
             raise ValueError(f"Unknown parameters['charge_response'] options: {sorted(unknown)}")
@@ -1524,9 +1535,19 @@ class load(object):
                         self.charge_response_state = None
                         if not self.charge_response_options.get('per_segment', False):
 
+                            options = self.charge_response_options
+                            if options.get('save_state') is not None:
+
+                                exposure_summary(self.ramps_per_segment, options['save_state'])
+                                if options.get('stop_after_state', False):
+
+                                    print('\t >> Charge-response correction: summary of the ramps saved; stopping.\n')
+                                    return
+
                             print('\t >> Charge-response correction: preparing it from the median ramp...\n')
                             self.charge_response, self.charge_response_state = prepare_charge_response(
-                                self.ramps_per_segment, self.charge_response)
+                                self.ramps_per_segment, self.charge_response,
+                                summary = options.get('user_state'))
 
                     self._run_step(step)
                     self.status[step] = 'COMPLETE'
@@ -2974,6 +2995,19 @@ def _optimal_frame(data, errors, invalid_mask=None):
     return frame, variance
 
 
+class _OptimalFrames:
+    """`_optimal_frame` of integration ``i`` on call, for `correct_profile`"""
+    def __init__(self, data, errors, mask, columns):
+        self.data, self.errors, self.mask, self.columns = data, errors, mask, columns
+
+    def __len__(self):
+        return len(self.data)
+
+    def __call__(self, i):
+        return _optimal_frame(self.data[i][:, self.columns], self.errors[i][:, self.columns],
+                              invalid_mask=self.mask[i])
+
+
 class _SharedVarianceSequence:
     """Square one integration's error image at a time during profile training."""
     def __init__(self, errors):
@@ -3186,7 +3220,13 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
     gp_options : dict or None
         Fixed GP kernel, length_scale (dispersion pixels), amplitude, n_inducing.
     extraction_options : dict or None
-        Override polynomial_spacing, polynomial_order (number of terms), nsigma.
+        Override polynomial_spacing, polynomial_order (number of terms), nsigma. With
+        profile_integrations=N, the spatial profile is the median of the profiles of N integrations
+        evenly spaced over the time series (default: of all of them). profile=P uses a fixed
+        (row, extracted column) profile instead, e.g. spectra['P'] of another part of the exposure.
+        weights: 'light' (default for polynomial profiles without the C backend) weights the pixels by a
+        variance that depends on their light only, so that charge moved between pixels by saturation is
+        conserved; 'variance' by their own variances; an array fixes that variance (spectra['weight_variance']).
         Explicit extraction settings get distinct spectrum cache filenames.
     shared_profile : None, 'train', or SharedProfile
         Opt-in native-pixel extraction with one intrinsic profile evaluated at
@@ -3287,8 +3327,21 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
     shared_profile, shared_profile_options = config.shared_profile, config.shared_profile_options
     custom_extraction = (extraction_backend != 'auto' or profile_method != 'polynomial'
                          or bool(extraction_options) or shared_profile is not None)
+    # Settings are recorded (and hashed for the cache) with a fixed profile's digest:
+    recorded_options = dict(extraction_options)
+    for name in ('profile', 'weights'):
+
+        if name not in recorded_options or isinstance(recorded_options[name], str):
+
+            continue
+
+        import hashlib
+        fixed_array = np.ascontiguousarray(recorded_options[name], dtype=float)
+        recorded_options[name] = hashlib.sha256(repr(fixed_array.shape).encode()
+                                                + fixed_array.tobytes()).hexdigest()
+
     extraction_settings = dict(backend=extraction_backend, profile_method=profile_method,
-                               gp_options=gp_options, options=extraction_options,
+                               gp_options=gp_options, options=recorded_options,
                                aperture_radius=aperture_radius)
     if profile_method == 'gp' and shared_profile is None:
         extraction_settings['gp_mask_policy'] = 'complete-column-sequential-v2'
@@ -3407,6 +3460,9 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
     # Same for the entire TSO (JUMP_DET pixels have valid rates, so mask_dq keeps them):
     from .jwst_models import dq_masked
+    # Pixels without a measurement that are zeroed below: the trace and the optimal extraction
+    # must treat them as unknown, not as zero light. (Pixels filled with the median rate are used.)
+    tso_mask = np.zeros(tso.shape, dtype=bool)
     for i in range(tso.shape[0]):
 
         if mask_dq:
@@ -3421,6 +3477,7 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
             if zero_nans:
 
+                tso_mask[i, :, :][idx] = True
                 tso[i, :, :][idx] = 0.
 
                 # If optimal extraction, set errors to a large number because weights will turn to zero
@@ -3471,7 +3528,8 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
         # Prepare output dictionaries. First, trace the median spectrum as a test:
         tic = time.time()
 
-        x1, y1 = trace_spectrum(median_rate, np.zeros(median_rate.shape), 
+        median_mask = np.mean(tso_mask, axis = 0) > 0.5
+        x1, y1 = trace_spectrum(median_rate, median_mask.astype(int), 
                                 xstart = xstart, ystart = center_pixel, xend = xend, 
                                 y_tolerance = 5, 
                                 method = trace_ccf_method, 
@@ -3501,7 +3559,7 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
             tic = time.time()
             for i in tqdm(range(tso.shape[0])):
 
-                _, output_dictionary['traces']['y'][i, :] = trace_spectrum(tso[i, :, :], np.zeros(median_rate.shape),
+                _, output_dictionary['traces']['y'][i, :] = trace_spectrum(tso[i, :, :], tso_mask[i].astype(int),
                                                                            xstart = xstart, ystart = center_pixel, xend = xend,
                                                                            y_tolerance = 5, 
                                                                            method = trace_ccf_method,
@@ -3528,7 +3586,7 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
             all_traces = []
             for i in range( tso.shape[0] ):
 
-                all_traces.append( ray_trace_spectrum.remote(tso[i, :, :], np.zeros(median_rate.shape), 
+                all_traces.append( ray_trace_spectrum.remote(tso[i, :, :], tso_mask[i].astype(int), 
                                                              xstart = xstart, ystart = center_pixel, xend = xend,
                                                              y_tolerance = 5, 
                                                              method = trace_ccf_method,
@@ -3553,8 +3611,15 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
         tic = time.time()
         for i in tqdm(range(tso.shape[0])):
 
+            # Columns whose core pixels are masked have an uncertain position: take it from the others.
+            y_measured = output_dictionary['traces']['y'][i, :]
+            if trace_ccf_method == 'convolve' and trace_ccf_function == 'gaussian' and np.any(tso_mask[i]):
+
+                coverage = trace_coverage(~tso_mask[i], x1, y_measured, trace_ccf_parameters[1])
+                y_measured = bridge_masked_columns(x1, y_measured, coverage)
+
             # Find outliers:
-            idx_outliers, mfilter = outlier_detector(output_dictionary['traces']['y'][i, :],  
+            idx_outliers, mfilter = outlier_detector(y_measured,  
                                                      nsigma = trace_outlier_nsigma,
                                                      window = trace_outlier_window, 
                                                      return_filter = True)
@@ -3562,12 +3627,12 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
             # Fix them if present:
             if len(idx_outliers) > 0: 
 
-                output_dictionary['traces']['ycorrected'][i, :] = deepcopy(output_dictionary['traces']['y'][i, :])
+                output_dictionary['traces']['ycorrected'][i, :] = deepcopy(y_measured)
                 output_dictionary['traces']['ycorrected'][i, idx_outliers] = mfilter[idx_outliers]
 
             else:
 
-                output_dictionary['traces']['ycorrected'][i, :] = output_dictionary['traces']['y'][i, :]
+                output_dictionary['traces']['ycorrected'][i, :] = y_measured
 
             # Smooth trace:
             _, output_dictionary['traces']['ysmoothed'][i, :] = fit_spline(x1, output_dictionary['traces']['ycorrected'][i, :],  
@@ -3736,14 +3801,36 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
             # First calculate light profiles for every integration:
             x = output_dictionary['traces']['x']
             extracted_columns = (x[-1]+1) - x[0]
-            gp_mask = (_Stage2SharedMask(input_dictionary, mask_dq, slice(x[0], x[-1]+1))
-                       if profile_method == 'gp' else None)
-            Ps = np.zeros([tso.shape[0], tso.shape[1], extracted_columns])
+            pixel_mask = (_Stage2SharedMask(input_dictionary, mask_dq, slice(x[0], x[-1]+1))
+                          if profile_method == 'gp' else tso_mask[:, :, x[0]:x[-1]+1])
+            # Integrations whose profile is fitted (all by default):
+            profile_integrations = extraction_options.get('profile_integrations', None)
+            idx_profile = np.arange(tso.shape[0])
+            if profile_integrations is not None and profile_integrations < tso.shape[0]:
+
+                idx_profile = np.unique(np.linspace(0, tso.shape[0] - 1, profile_integrations).astype(int))
+
+            # A profile given by the user is not fitted:
+            fixed_profile = extraction_options.get('profile', None)
+            if fixed_profile is not None:
+
+                idx_profile = idx_profile[:0]
+                fixed_profile = np.array(fixed_profile, dtype=float)
+                if fixed_profile.shape != (tso.shape[1], extracted_columns):
+
+                    raise ValueError('profile must have shape (rows, extracted columns) = '
+                                     '{0:}'.format((tso.shape[1], extracted_columns)))
+
+                if np.any(~np.isfinite(fixed_profile)) or np.any(fixed_profile < 0) or np.any(fixed_profile.sum(axis=0) <= 0):
+
+                    raise ValueError('profile must be finite, non-negative and positive somewhere in every column')
+
+            Ps = np.zeros([len(idx_profile), tso.shape[1], extracted_columns])
 
             if nthreads is None:
 
                 print('\t    - Calculating light profiles (without parallelization)...')
-                for i in tqdm(range(tso.shape[0])):
+                for k, i in enumerate(tqdm(idx_profile)):
 
                     if not single_trace_extraction:
 
@@ -3755,8 +3842,8 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
                     optimal_data, optimal_variance = _optimal_frame(
                         tso[i, :, x[0]:x[-1]+1], tso_err[i, :, x[0]:x[-1]+1],
-                        invalid_mask=None if gp_mask is None else gp_mask[i])
-                    Ps[i, :, :] = getP(optimal_data, y, spectra_aperture_radius, 1., 1.,
+                        invalid_mask=pixel_mask[i])
+                    Ps[k, :, :] = getP(optimal_data, y, spectra_aperture_radius, 1., 1.,
                                        spectra_oe_nsigma, spectra_oe_polynomial_spacing, spectra_oe_polynomial_order,
                                        data_variance=optimal_variance,
                                        backend=extraction_backend, profile_method=profile_method, gp_options=gp_options)
@@ -3773,7 +3860,7 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
                 # Prepare the handle for all P's:
                 all_Ps = [] 
-                for i in range( tso.shape[0] ):
+                for i in idx_profile:
 
                     if not single_trace_extraction:
 
@@ -3785,7 +3872,7 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
                     optimal_data, optimal_variance = _optimal_frame(
                         tso[i, :, x[0]:x[-1]+1], tso_err[i, :, x[0]:x[-1]+1],
-                        invalid_mask=None if gp_mask is None else gp_mask[i])
+                        invalid_mask=pixel_mask[i])
                     all_Ps.append( ray_getP.remote(optimal_data, y, spectra_aperture_radius, 1., 1.,
                                                     spectra_oe_nsigma, spectra_oe_polynomial_spacing, spectra_oe_polynomial_order,
                                                     data_variance=optimal_variance,
@@ -3797,15 +3884,43 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
                 P_results = ray.get(all_Ps)
 
                 # Save Ps in the target array:
-                for i in range(tso.shape[0]):
+                for k in range(len(idx_profile)):
 
-                    Ps[i, :, :] = P_results[i]
+                    Ps[k, :, :] = P_results[k]
 
             # Get the median light fraction and renormalize it:
-            P = np.nanmedian(Ps, axis = 0)
+            P = np.nanmedian(Ps, axis = 0) if fixed_profile is None else fixed_profile
             for i in range(P.shape[1]):
 
                 P[:, i] = P[:, i] / np.nansum( P[:, i] )
+
+            # Where the smooth profile misses the observed one by the same amount in all integrations, use the
+            # observed one; otherwise bright pixels go in and out of the outlier rejection:
+            if profile_method == 'polynomial' and fixed_profile is None:
+
+                P = correct_profile(P, _OptimalFrames(tso, tso_err, pixel_mask, slice(x[0], x[-1]+1)), y1,
+                                    spectra_aperture_radius, spectra_oe_polynomial_spacing)
+
+            # Variances for the weights of the pixels, if not their own:
+            weights = extraction_options.get('weights', None)
+            if weights is None:
+
+                weights = 'light' if (profile_method == 'polynomial' and extraction_backend != 'c') else 'variance'
+
+            if isinstance(weights, str) and weights == 'variance':
+
+                weight_variance = None
+
+            elif isinstance(weights, str):
+
+                weight_variance = light_variance(P, _OptimalFrames(tso, tso_err, pixel_mask, slice(x[0], x[-1]+1)))
+
+            else:
+
+                weight_variance = np.array(weights, dtype=float)
+                if weight_variance.shape != P.shape:
+
+                    raise ValueError('weights must have shape (rows, extracted columns) = {0:}'.format(P.shape))
 
             # Now use this to extract the spectra:
             if nthreads is None:
@@ -3823,12 +3938,12 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
                     optimal_data, optimal_variance = _optimal_frame(
                         tso[i, :, x[0]:x[-1]+1], tso_err[i, :, x[0]:x[-1]+1],
-                        invalid_mask=None if gp_mask is None else gp_mask[i])
+                        invalid_mask=pixel_mask[i])
                     opt_spec = getOptimalSpectrum(optimal_data, y, spectra_aperture_radius, 1., 1.,
                                                   spectra_oe_nsigma, spectra_oe_polynomial_spacing, spectra_oe_polynomial_order,
                                                   data_variance=optimal_variance,
                                                   backend=extraction_backend, profile_method=profile_method,
-                                                  P = P
+                                                  P = P, weight_variance = weight_variance
                                                  )
 
                     spectra[i, :] = deepcopy(opt_spec[1, :])
@@ -3858,12 +3973,12 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
                     optimal_data, optimal_variance = _optimal_frame(
                         tso[i, :, x[0]:x[-1]+1], tso_err[i, :, x[0]:x[-1]+1],
-                        invalid_mask=None if gp_mask is None else gp_mask[i])
+                        invalid_mask=pixel_mask[i])
                     all_spectra.append( ray_getOS.remote(optimal_data, y, spectra_aperture_radius, 1., 1.,
                                                          spectra_oe_nsigma, spectra_oe_polynomial_spacing, spectra_oe_polynomial_order,
                                                          data_variance=optimal_variance,
                                                          backend=extraction_backend, profile_method=profile_method,
-                                                         P = P
+                                                         P = P, weight_variance = weight_variance
                                                         )
                                       )
 
@@ -3906,6 +4021,8 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
             output_dictionary['spectra']['Ps'] = Ps
             output_dictionary['spectra']['P'] = P
+            if shared_profile is None and weight_variance is not None:
+                output_dictionary['spectra']['weight_variance'] = weight_variance
             if shared_profile is not None:
                 output_dictionary['spectra']['shared_profile'] = shared_model
             if custom_extraction:

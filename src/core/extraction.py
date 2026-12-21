@@ -224,12 +224,14 @@ def marsh_optimal(
     variance=None,
     background=None,
     allow_missing=False,
+    weight_variance=None,
 ):
     """Marsh (1989) optimal extraction with a given spatial profile.
 
     Outliers are rejected one pixel at a time (the worst first) until none exceeds
     ``nsigma``. Without ``variance``, pixel variances are modelled from ``ron`` and
-    ``gain``.
+    ``gain``. ``weight_variance`` replaces the variance in the pixel weights only (see
+    `light_variance`): outliers and the error of the flux still follow ``variance``.
 
     Returns
     -------
@@ -247,12 +249,19 @@ def marsh_optimal(
     good = inside & (a != geometry.MASKED)
     flux = np.where(good, a, 0.0).sum(axis=1)
     supplied = None if variance is None else variance[:, columns].T
+    if weight_variance is not None:
+        weight_variance = np.asarray(weight_variance, dtype=float)
+        if weight_variance.shape != data.shape:
+            raise ValueError('weight_variance must match the image')
+        weight_variance = weight_variance[:, columns].T
+        if np.any(~(weight_variance[good] > 0)) or not np.all(np.isfinite(weight_variance[good])):
+            raise ValueError('weight_variance must be finite and positive in the valid aperture')
     for iteration in range(a.size + 1):
         v = (ron / gain) ** 2 + np.abs(flux[:, None] * p) / gain if supplied is None else supplied
         if np.any(v[good] <= 0) or not np.all(np.isfinite(v[good])):
             raise ValueError('extraction requires positive finite pixel variances')
         inverse = np.zeros_like(a)
-        inverse[good] = 1.0 / v[good]
+        inverse[good] = 1.0 / (v if weight_variance is None else weight_variance)[good]
         denominator = (p * p * inverse).sum(axis=1)
         supported = denominator > 0
         if not allow_missing and np.any(~supported):
@@ -285,6 +294,136 @@ def marsh_optimal(
         )
         output[3, columns] = (weights * np.where(good & (b != geometry.MASKED), b, 0.0)).sum(axis=1)
     return output
+
+
+def light_variance(profile, frames, maximum_frames=200):
+    """Variance that depends on the light of a pixel only, for the weights of an extraction.
+
+    Pixels of a column do not all measure the light for the same time: next to a saturated pixel,
+    fewer groups are used, and the variance of that pixel is larger for its light. Weights from
+    the variances then favour the wings over the core. That is harmless if every pixel sees the
+    same relative change, but charge that moved from a full pixel to its neighbours is conserved
+    only by a sum with even weights: the core loses a little in proportion to the flux and the
+    wings gain it, so uneven weights change the depth of a transit. Here the variances of each
+    column are described by ``r + k * light``, with one ``r`` (read noise, background) and one
+    ``k`` (photon noise) per column. Where photon noise dominates, the weights are then even, as in
+    a sum; where ``r`` does, they are those of the optimal extraction.
+
+    Parameters
+    ----------
+    profile : numpy.ndarray
+        ``(row, column)`` spatial profile.
+    frames : callable
+        ``frames(i)`` returns the ``(data, variance)`` images of integration ``i``, masked pixels
+        marked with -9999; ``len(frames)`` is their number. At most ``maximum_frames`` of them,
+        evenly spaced, are read, and their medians used.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``(row, column)`` variances, positive everywhere.
+    """
+    from scipy.optimize import nnls
+
+    count = len(frames)
+    index = np.unique(np.linspace(0, count - 1, min(count, maximum_frames)).astype(int))
+    images = [frames(int(i)) for i in index]
+    data = np.array([image[0] for image in images], dtype=np.float32)
+    variance = np.array([image[1] for image in images], dtype=np.float32)
+    del images
+    valid = (data != geometry.MASKED) & np.isfinite(variance) & (variance > 0)
+    good = valid.mean(axis=0) > 0.5
+    data[~valid], variance[~valid] = np.nan, np.nan
+    middle, spread = np.zeros(profile.shape), np.ones(profile.shape)
+    middle[good] = np.nanmedian(data[:, good], axis=0)
+    spread[good] = np.nanmedian(variance[:, good], axis=0)
+    good &= profile > 0
+    output = np.ones(profile.shape)
+    for j in range(profile.shape[1]):
+        use = good[:, j]
+        if not np.any(use):
+            continue
+        light = np.maximum(middle[use, j].sum(), 0.0) / profile[use, j].sum() * profile[:, j]
+        # Relative residuals: every pixel says as much about r and k.
+        design = np.stack([np.ones(use.sum()), light[use]], axis=1) / spread[use, j][:, None]
+        scale = design.max(axis=0)
+        scale[scale <= 0] = 1.0
+        r, k = nnls(design / scale, np.ones(use.sum()))[0] / scale
+        column = r + k * light
+        # r = 0 leaves pixels without light at zero: give them the smallest variance measured.
+        floor = 1e-3 * spread[use, j].min()
+        output[:, j] = np.maximum(column, floor)
+    return output
+
+
+def correct_profile(
+    profile, frames, centers, aperture, spacing, significance=5.0, maximum_frames=500, iterations=3
+):
+    """Correct a time series' profile where it constantly misses the observed one.
+
+    A profile that is smooth along the dispersion direction cannot follow every column of an
+    undersampled spectrum. Where the misfit of a bright pixel is close to the rejection threshold,
+    the pixel is rejected in some integrations and kept in others, and the flux of its column jumps
+    between two values. The misfit is the same in all integrations, unlike an outlier: it is
+    measured here as the median over integrations of (data / flux - profile), and added to the
+    profile where it exceeds ``significance`` times its own uncertainty.
+
+    Parameters
+    ----------
+    profile : numpy.ndarray
+        ``(row, column)`` normalized profile.
+    frames : callable
+        ``frames(i)`` returns the ``(data, variance)`` images of integration ``i``, masked pixels
+        being -9999; its length is given by ``len(frames)``.
+    centers, aperture, spacing
+        Trace and geometry, as in ``marsh_optimal``.
+    maximum_frames : int
+        Use at most this many integrations, evenly spaced.
+
+    Returns
+    -------
+    numpy.ndarray
+        The corrected, normalized profile. The partly covered pixels at the aperture edges and those
+        masked in more than half of the integrations keep the input's values. With fewer than 5
+        integrations the input is returned.
+    """
+    number = len(frames)
+    if number < 5:
+        return profile
+    selected = np.unique(np.linspace(0, number - 1, min(number, maximum_frames)).astype(int))
+    columns, low, high, inside, _, _, _ = geometry.marsh_geometry(
+        np.asarray(centers, dtype=float), profile.shape[0], aperture, spacing
+    )
+    rows = np.arange(profile.shape[0])[:, None]
+    interior = np.zeros(profile.shape, dtype=bool)
+    interior[:, columns] = (rows > low.astype(int)) & (rows < high.astype(int))
+    support = np.zeros(profile.shape, dtype=bool)
+    support[:, columns] = inside.T
+    images = [frames(i) for i in selected]
+    data = np.array([image[0] for image in images], dtype=np.float32)
+    variance = np.array([image[1] for image in images], dtype=np.float32)
+    del images
+    valid = support & (data != geometry.MASKED) & np.isfinite(variance) & (variance > 0)
+    usable = interior & (valid.mean(axis=0) > 0.5)
+    inverse = np.divide(1.0, variance, out=np.zeros_like(variance), where=valid & interior)
+    data = np.where(valid, data, 0.0)
+    corrected = np.array(profile, dtype=float)
+    for _ in range(iterations):
+        norm = (corrected**2 * inverse).sum(axis=1)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            flux = (corrected * inverse * data).sum(axis=1) / norm
+            share = np.where(valid & (flux > 0)[:, None], data / flux[:, None], np.nan)
+            sigma = np.where(np.isfinite(share), np.sqrt(variance) / flux[:, None], np.nan)
+        count = np.isfinite(share).sum(axis=0)
+        fit = usable & (count >= 5)
+        misfit, error = np.zeros(profile.shape), np.full(profile.shape, np.inf)
+        misfit[fit] = np.nanmedian(share[:, fit], axis=0)
+        misfit[fit] -= profile[fit]
+        error[fit] = 1.2533 * np.nanmedian(sigma[:, fit], axis=0) / np.sqrt(count[fit])
+        change = np.abs(misfit) > significance * error
+        corrected = np.maximum(profile + np.where(change, misfit, 0.0), 0.0)
+        corrected /= corrected.sum(axis=0)
+    return corrected
 
 
 def frozen_profile(

@@ -9,6 +9,8 @@ spectroscopic, NIRISS/SOSS and MIRI imaging paths.
 from dataclasses import dataclass, field, fields, replace
 import warnings
 
+import numpy as np
+
 # Stage 2 keywords added in 0.5.0 development that ExtractionConfig replaces. They still
 # work, with a DeprecationWarning, and their defaults:
 DEPRECATED_STAGE2_KEYWORDS = dict(
@@ -32,7 +34,14 @@ STAGE2_ARGUMENTS = dict(
     mask_dq=False,
 )
 
-_EXTRACTION_OPTION_KEYS = ('polynomial_spacing', 'polynomial_order', 'nsigma')
+_EXTRACTION_OPTION_KEYS = (
+    'polynomial_spacing',
+    'polynomial_order',
+    'nsigma',
+    'profile_integrations',
+    'profile',
+    'weights',
+)
 
 
 @dataclass
@@ -65,6 +74,20 @@ class ExtractionConfig:
         for MIRI imaging, the 2-D PSF GP options.
     polynomial_spacing, polynomial_order, nsigma : float, int, float or None
         Optimal-extraction settings; ``None`` uses the mode defaults.
+    profile_integrations : int or None
+        Fit the spatial profile of at most this many integrations, evenly spaced over the time
+        series, and use the median of those; ``None`` (default) fits all of them.
+    profile : numpy.ndarray or None
+        Fixed spatial profile, ``(row, extracted column)``, used instead of fitting one: e.g. the
+        ``spectra['P']`` of one part of an exposure for all the others, extracted separately with
+        the same traces. (Profiles fitted per part differ by their noise, which offsets the flux.)
+    weights : {'variance', 'light'} or numpy.ndarray
+        Pixel weights of optimal extraction: from the pixels' own variances, or from a variance
+        that depends on the light only (``'light'``, see ``core.extraction.light_variance``; the
+        default of polynomial profiles with the Python backend). Where pixels saturate in part of
+        the ramp, their own variances weight core and wings differently for the same light, which
+        undoes the conservation of charge that moved between them and biases transit depths. An array ``(row, extracted column)`` fixes that variance, e.g. to the
+        ``spectra['weight_variance']`` of one part of an exposure.
     shared_profile : None, 'train' or SharedProfile
         Use one intrinsic profile for all integrations (see ``fit_shared_profile``).
     shared_profile_options : dict or None
@@ -89,6 +112,9 @@ class ExtractionConfig:
     polynomial_spacing: float = None
     polynomial_order: int = None
     nsigma: float = None
+    profile_integrations: int = None
+    profile: object = None
+    weights: object = None
     shared_profile: object = None
     shared_profile_options: dict = None
     soss: dict = None
@@ -158,6 +184,19 @@ class ExtractionConfig:
         Returns the configuration, with mode-independent defaults resolved.
         """
         handler = mode.stage2
+        number = self.profile_integrations
+        if number is not None and (int(number) != number or number < 1):
+            raise ValueError('profile_integrations must be a positive integer')
+        if isinstance(self.weights, str) and self.weights not in ('variance', 'light'):
+            raise ValueError("weights must be 'variance', 'light' or an array of variances")
+        if self.weights is not None and self.shared_profile is not None:
+            raise ValueError('weights does not apply to shared_profile')
+        if self.weights is not None and not isinstance(self.weights, str) and np.ndim(self.weights) != 2:
+            raise ValueError("weights must be 'variance', 'light' or an array of variances")
+        if self.backend == 'c' and not (self.weights is None or isinstance(self.weights, str) and self.weights == 'variance'):
+            raise ValueError('the C backend only weights pixels by their own variances')
+        if self.profile is not None and self.shared_profile is not None:
+            raise ValueError('profile and shared_profile are alternatives')
         extraction_options = self.extraction_options()
         if handler == 'imaging':
             if (

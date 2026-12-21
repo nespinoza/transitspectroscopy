@@ -8,7 +8,8 @@ not available here) and a linear baseline in time, by least squares; errors are 
 and scaled by the residual scatter and the time-averaging beta factor. Two variants of the
 same mode can also be differenced on their light-curve ratio (paired; see --reference).
   python wasp39_spectrum.py <mode: prism|soss> <out.npz> <spec.npz> [...] --edges e0,e1,...
-      [--skip N] [--reference <spec.npz> ...] [--ld <spectrum.npz>]
+      [--skip N] [--drop i,j,...] [--reference <spec.npz> ...] [--ld <spectrum.npz>]
+--drop leaves out single integrations (counted after --skip).
 With --ld, q1 and q2 of every bin are fixed to those of another output of this script (e.g. a
 fit with wider bins), interpolated linearly in wavelength; only Rp/R* and the baseline are fitted
 (the white light keeps them free).
@@ -159,6 +160,9 @@ mode, out, files = args[0], args[1], args[2:]
 edges = np.array([float(e) for e in options['edges'][0].split(',')])
 skip = int(options.get('skip', ['0'])[0])
 times, spectra, wavelengths = load(files, skip)
+if 'drop' in options:
+    kept = np.setdiff1d(np.arange(len(times)), [int(i) for i in options['drop'][0].split(',')])
+    times, spectra = times[kept], spectra[kept]
 x = (times - times.mean())/(times.max() - times.min())
 fluxes, centres, ncolumns, good = bin_fluxes(spectra, wavelengths, edges)
 white = np.nansum(spectra[:, good & (wavelengths >= edges[0]) & (wavelengths < edges[-1])], 1)
@@ -190,6 +194,8 @@ print(f'  bins: {np.isfinite(depth).sum()}; median depth error '
       f'{1e6*np.nanmedian(error):.0f} ppm', flush=True)
 if 'reference' in options:
     t_r, s_r, w_r = load(options['reference'], skip)
+    if 'drop' in options:
+        t_r, s_r = t_r[kept], s_r[kept]
     assert np.allclose(t_r, times) and np.allclose(w_r, wavelengths, equal_nan=True)
     f_r, _, _, _ = bin_fluxes(s_r, wavelengths, edges)
     diff, differr = [], []

@@ -73,7 +73,7 @@ def double_gaussian(x, mean1=-7.9, mean2=7.9, sigma1=1.0, sigma2=1.0):
     return gaussian(x, mean1, sigma1) + gaussian(x, mean2, sigma2)
 
 
-def get_ccf_convolve(signal, function='gaussian', ccf_parameters=None):
+def get_ccf_convolve(signal, function='gaussian', ccf_parameters=None, valid=None):
     """
     Function that obtains the CCF by convolution using the signal, represented as the column
     of pixel from the detector, and a double gaussian kernel. This method is an improvement
@@ -91,6 +91,12 @@ def get_ccf_convolve(signal, function='gaussian', ccf_parameters=None):
     ccf_parameters : list
         List of floats related the gaussian [mu1, sig1] or double gaussian kernel parameters [mu1,
         sig1, mu2, sig2]
+
+    valid : numpy.array
+        Optional boolean array, False for pixels without a measurement. They do not enter, and
+        the CCF is divided by the norm of the kernel over the valid pixels (relative to all of
+        them), so that a masked pixel at the core of the spectrum does not move the maximum to
+        the neighbouring ones. Without masked pixels the CCF is the usual one.
 
     Returns
     -------
@@ -126,9 +132,46 @@ def get_ccf_convolve(signal, function='gaussian', ccf_parameters=None):
         kernel = g1 + g2
 
     # convolve kernel and signal
-    ccf = convolve_fft(signal, kernel(x))
+    if valid is None or np.all(valid):
+        return convolve_fft(signal, kernel(x))
 
-    return ccf
+    ccf = convolve_fft(np.where(valid, signal, 0.0), kernel(x))
+    coverage = kernel_coverage(valid, kernel(x))
+    # Below a tenth of the kernel there is nothing to normalize with:
+    return ccf / np.sqrt(np.maximum(coverage, 0.1))
+
+
+def kernel_coverage(valid, kernel):
+    """Fraction of the squared ``kernel`` (centred at each pixel) that falls on valid pixels."""
+    options = dict(normalize_kernel=False, boundary='fill', fill_value=0.0)
+    seen = convolve_fft(np.asarray(valid, dtype=float), kernel**2, **options)
+    return np.clip(seen / convolve_fft(np.ones(len(valid)), kernel**2, **options), 0.0, 1.0)
+
+
+def trace_coverage(valid, x, y, sigma):
+    """How much of the light around a trace was measured, per column.
+
+    Fraction of a squared Gaussian of width ``sigma`` (pixels) centred on the trace ``y`` at
+    columns ``x`` that falls on the valid pixels of ``valid`` (row, column). A trace position
+    measured with a masked core rests on the wings: columns well below 1 should not guide a
+    smooth trace.
+    """
+    rows = np.arange(valid.shape[0])[:, None]
+    weight = np.exp(-(((rows - np.asarray(y)[None, :]) / sigma) ** 2))
+    return (weight * valid[:, np.asarray(x, dtype=int)]).sum(axis=0) / weight.sum(axis=0)
+
+
+def bridge_masked_columns(x, y, coverage, minimum_coverage=0.98, minimum_columns=0.25):
+    """Trace with the columns whose light was only partly measured filled from the others.
+
+    Columns with ``coverage`` (``trace_coverage``) below ``minimum_coverage`` are interpolated
+    linearly between the remaining ones. If fewer than ``minimum_columns`` of all columns
+    would remain, the trace is returned as it is.
+    """
+    use = np.asarray(coverage) >= minimum_coverage
+    if np.all(use) or use.mean() < minimum_columns:
+        return np.array(y, dtype=float)
+    return np.where(use, y, np.interp(x, np.asarray(x)[use], np.asarray(y)[use]))
 
 
 def get_pm_ccf(x1, y1, x2, y2, max_shift=5, delta=0.1, method='abs'):
@@ -506,8 +549,19 @@ def trace_spectrum(
 
             elif method == 'convolve':
                 # Run CCF using using convolution method applied to entire column
+                flagged = dqflags[:, xcurrent] != 0
+                if np.all(flagged):
+                    flagged = np.zeros(len(flagged), dtype=bool)  # nothing to choose from
+                if np.any(flagged):
+                    # Masked pixels hold no information: neither zero nor their neighbours' median.
+                    filtered_column = np.where(
+                        flagged, 0.0, column_data - np.median(column_data[~flagged])
+                    )
                 ccf = get_ccf_convolve(
-                    filtered_column, function=ccf_function, ccf_parameters=ccf_parameters
+                    filtered_column,
+                    function=ccf_function,
+                    ccf_parameters=ccf_parameters,
+                    valid=~flagged,
                 )
 
                 # Find where the minimum occurs within the profile_radius
@@ -519,6 +573,10 @@ def trace_spectrum(
                 # occurs in the region of interest
                 #
                 y1, y2 = y[idx][[0, -1]]
+                if np.any(flagged):
+                    # The normalized CCF is less smooth: search around its highest pixel.
+                    peak = y[idx][np.argmax(ccf[idx])]
+                    y1, y2 = max(y1, peak - 1), min(y2, peak + 1)
                 ytraces[i] = fminbound(interp1d(y, -1 * ccf, kind='cubic'), y1, y2)
 
             elif method == 'centroid':

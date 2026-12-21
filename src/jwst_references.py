@@ -15,7 +15,8 @@ import numpy as np
 
 from .core.charge_response import ChargeResponse
 
-__all__ = ['write_calibration_limit', 'data_origin', 'exposure_median_ramp', 'prepare_charge_response',
+__all__ = ['write_calibration_limit', 'data_origin', 'exposure_median_ramp', 'exposure_summary',
+           'combine_exposure_summaries', 'prepare_charge_response',
            'charge_response_step', 'CHARGE_RESPONSE_HISTORY']
 
 CHARGE_RESPONSE_HISTORY = 'transitspectroscopy: charge-response correction (linearity)'
@@ -83,6 +84,19 @@ def write_calibration_limit(path, limit, origin, template, info=None, measured_c
     return path
 
 
+def _weighted_median(meds, counts):
+    """median over the first axis of ``meds`` (n, ...), each repeated ``counts`` times"""
+    meds = np.stack(meds)
+    if len(meds) == 1:
+        return meds[0].astype(float)
+    order = np.argsort(meds, axis=0)
+    w = np.asarray(counts, dtype=float)[order]
+    cw = np.cumsum(w, axis=0)
+    pick = (cw >= 0.5*cw[-1]).argmax(axis=0)
+    srt = np.take_along_axis(meds, order, axis=0)
+    return np.take_along_axis(srt, pick[None], axis=0)[0].astype(float)
+
+
 def exposure_median_ramp(ramps, max_integrations=2000):
     """(ng, nr, nc) median ramp of an exposure's segments (RampModels): the median over each segment's integrations
     (at most ``max_integrations`` of them, evenly spaced), then over segments weighted by their number of
@@ -93,14 +107,41 @@ def exposure_median_ramp(ramps, max_integrations=2000):
         idx = np.unique(np.linspace(0, n - 1, min(n, max_integrations)).astype(int))
         meds.append(np.nanmedian(np.asarray(r.data[idx], dtype=np.float32), axis=0))
         counts.append(n)
-    if len(meds) == 1:
-        return meds[0].astype(float)
-    order = np.argsort(meds, axis=0)
-    w = np.asarray(counts, dtype=float)[order]
-    cw = np.cumsum(w, axis=0)
-    pick = (cw >= 0.5*cw[-1]).argmax(axis=0)
-    srt = np.take_along_axis(np.stack(meds), order, axis=0)
-    return np.take_along_axis(srt, pick[None], axis=0)[0].astype(float)
+    return _weighted_median(meds, counts)
+
+
+def exposure_summary(ramps, path=None):
+    """What `prepare_charge_response` needs from a set of ramps (RampModels: segments, or chunks of one), small
+    enough to keep when the ramps themselves are not: dict of ``median_ramp`` (ng, nr, nc; `exposure_median_ramp`),
+    ``saturated`` (ng, nr, nc; integrations with the SATURATED flag per read) and ``integrations`` (their number).
+    With ``path`` it is also saved there (npz). Summaries of parts of an exposure are joined by
+    `combine_exposure_summaries`, so that an exposure too large for memory can be prepared in two passes"""
+    sat = _flag('SATURATED')
+    nsat = 0
+    for r in ramps:
+        nsat = nsat + ((np.asarray(r.groupdq) & sat) != 0).sum(0)
+    out = dict(median_ramp=exposure_median_ramp(ramps).astype(np.float32), saturated=np.asarray(nsat, dtype=np.int64),
+               integrations=int(sum(r.groupdq.shape[0] for r in ramps)))
+    if path is not None:
+        np.savez(path, **out)
+    return out
+
+
+def combine_exposure_summaries(summaries, path=None):
+    """One `exposure_summary` from those of the parts of an exposure (dicts or npz paths): the median of the parts'
+    median ramps weighted by their integrations, and the sums of their counts"""
+    parts = []
+    for x in summaries:
+        if not isinstance(x, dict):
+            with np.load(x) as z:
+                x = {k: z[k] for k in ('median_ramp', 'saturated', 'integrations')}
+        parts.append(x)
+    counts = [int(x['integrations']) for x in parts]
+    out = dict(median_ramp=_weighted_median([np.asarray(x['median_ramp']) for x in parts], counts).astype(np.float32),
+               saturated=sum(np.asarray(x['saturated'], dtype=np.int64) for x in parts), integrations=int(sum(counts)))
+    if path is not None:
+        np.savez(path, **out)
+    return out
 
 
 def _flag(name):
@@ -108,23 +149,32 @@ def _flag(name):
     return dqflags.pixel[name]
 
 
-def prepare_charge_response(ramps, model, bad_flags=('DO_NOT_USE',), median_ramp=None):
+def prepare_charge_response(ramps, model, bad_flags=('DO_NOT_USE',), median_ramp=None, summary=None):
     """What `charge_response_step` fixes per exposure, from all its segments: the `ExposureState` of ``model`` on the
     median ramp, plus the reads at the calibration limit in most integrations (the saturation step's flags, by
-    majority over integrations) or full. ``median_ramp``: (ng, nr, nc) to use instead of `exposure_median_ramp`"""
+    majority over integrations) or full. ``median_ramp``: (ng, nr, nc) to use instead of `exposure_median_ramp`.
+    ``summary``: an `exposure_summary` (dict or npz path) of the whole exposure, used for the median ramp and the
+    flags instead of ``ramps``, of which only the first one's pixel DQ and subarray are then read (for exposures
+    whose ramps are not all in memory)"""
     if not isinstance(model, ChargeResponse):
         model = ChargeResponse.load(model)
+    if summary is not None:
+        summary = combine_exposure_summaries([summary])
+        nsat, ntot = summary['saturated'], summary['integrations']
+        if median_ramp is None:
+            median_ramp = summary['median_ramp']
     Xmed = exposure_median_ramp(ramps) if median_ramp is None else np.asarray(median_ramp, dtype=float)
     bits = 0
     for b in bad_flags:
         bits |= _flag(b)
     bad = (np.asarray(ramps[0].pixeldq) & bits) != 0
     state = model.prepare(Xmed, bad=bad, origin=data_origin(ramps[0]), limit=np.inf)   # flagged: full pixels only
-    sat = _flag('SATURATED')
-    nsat, ntot = 0, 0
-    for r in ramps:
-        nsat = nsat + ((np.asarray(r.groupdq) & sat) != 0).sum(0)
-        ntot += r.groupdq.shape[0]
+    if summary is None:
+        sat = _flag('SATURATED')
+        nsat, ntot = 0, 0
+        for r in ramps:
+            nsat = nsat + ((np.asarray(r.groupdq) & sat) != 0).sum(0)
+            ntot += r.groupdq.shape[0]
     at_limit = np.cumsum(nsat > 0.5*ntot, axis=0) > 0              # (ng, nr, nc) reads, and every later one
     state.first_read = state.first_read | at_limit[0]
     state.flagged = state.flagged | at_limit[1:]

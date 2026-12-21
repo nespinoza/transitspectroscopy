@@ -250,3 +250,17 @@ def test_first_read_past_the_limit_is_flagged():
     reads = st.flagged_reads()
     assert reads[:, 9, 5].all() and st.flagged[:, 9, 5].all()
     assert not reads[:2, 9, 6].any() and reads[2:, 9, 6].all()
+
+
+def test_exposure_summaries_combine():
+    """summaries of the parts of an exposure join into the whole exposure's: counts add, and the median ramp is the
+    median of the parts' medians weighted by their integrations"""
+    from transitspectroscopy.jwst_references import combine_exposure_summaries
+    rng = np.random.default_rng(3)
+    parts = [dict(median_ramp=rng.normal(size=(4, 3, 5)).astype(np.float32),
+                  saturated=rng.integers(0, 10, (4, 3, 5)), integrations=n) for n in (10, 30, 10)]
+    whole = combine_exposure_summaries(parts)
+    assert whole['integrations'] == 50
+    assert np.array_equal(whole['saturated'], sum(p['saturated'] for p in parts))
+    assert np.allclose(whole['median_ramp'], parts[1]['median_ramp'])   # the part holding most integrations
+    assert np.allclose(combine_exposure_summaries([parts[0]])['median_ramp'], parts[0]['median_ramp'])

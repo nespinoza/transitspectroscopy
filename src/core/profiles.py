@@ -13,7 +13,7 @@ the smooth functions ("bases") and the legacy Marsh profile fit:
 """
 
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve, qr, solve_triangular
+from scipy.linalg import cho_factor, cho_solve, eigh, qr, solve_triangular
 
 from . import geometry
 from .kernels import KERNELS, whitened_basis
@@ -62,6 +62,31 @@ def marsh_gp_options(ncolumns, options):
     return dict(kernel=kernel, amplitude=amplitude, length_scale=length, n_inducing=int(number))
 
 
+# Reciprocal condition number below which the (column-scaled) normal equations of a
+# polynomial profile are solved by dropping the combinations the data do not constrain.
+RANK_TOLERANCE = 1e-11
+
+
+def solve_normal_equations(normal, rhs):
+    """Solve the profile's normal equations, also when they are singular.
+
+    Spatial components finer than a pixel are only told apart by the trace crossing
+    pixels at different phases: on a nearly flat trace many combinations of them give the
+    same pixel values, and a direct solution is then rounding noise. Well-conditioned
+    systems keep the QR solution of the C code; otherwise the smallest solution is
+    returned among those that fit the data equally well.
+    """
+    scale = np.sqrt(np.maximum(np.diag(normal), 0.0))
+    scale[scale == 0] = 1.0
+    values, vectors = eigh(normal / scale[:, None] / scale[None, :])
+    if values[0] > RANK_TOLERANCE * values[-1]:
+        orthogonal, triangular = qr(normal, mode='economic')
+        return solve_triangular(triangular, orthogonal.T @ rhs)
+    keep = values > RANK_TOLERANCE * values[-1]
+    vectors = vectors[:, keep]
+    return vectors @ ((vectors.T @ (rhs / scale)) / values[keep]) / scale
+
+
 def fit_marsh_profile(
     data,
     centers,
@@ -84,6 +109,12 @@ def fit_marsh_profile(
     The GP path (experimental) replaces the polynomials along the dispersion
     direction with a jointly fitted inducing-point GP with fixed hyperparameters;
     only complete aperture columns train it.
+
+    Two things go beyond the C code. Where a column has masked pixels, the light they
+    would hold is unknown, not zero: the column is normalized by its measured light divided
+    by the fraction of the fitted profile that its valid pixels cover, iterated with the
+    fit. And components that the data cannot tell apart (see ``solve_normal_equations``)
+    no longer make the solution rounding noise.
 
     Returns
     -------
@@ -146,6 +177,11 @@ def fit_marsh_profile(
             e / rs[:, None]
         ) ** 2 * varrs[:, None]
 
+    # Columns with masked pixels: their light is only partly measured.
+    partial = np.any(inside & ~good, axis=1) & (profile_method == 'polynomial')
+    measured = np.where(good, a, 0.0).sum(axis=1)
+    observed = good.copy()
+    settled = not np.any(partial)
     vare = empirical_variance()
     for iteration in range(a.size + 2):
         if np.any(vare[good] <= 0) or not np.all(np.isfinite(vare[good])):
@@ -158,19 +194,25 @@ def fit_marsh_profile(
             normal.flat[:: normal.shape[0] + 1] += 1.0
             coefficients = cho_solve(cho_factor(normal), rhs)
         else:
-            # Same normal equations and unpivoted QR as the C code (LAPACK rounding).
-            orthogonal, triangular = qr(normal, mode='economic')
-            coefficients = solve_triangular(triangular, orthogonal.T @ rhs)
+            coefficients = solve_normal_equations(normal, rhs)
         p = np.maximum(design @ coefficients, 0.0) * inside
         sums = p.sum(axis=1)
         if np.any(sums <= 0) or not np.all(np.isfinite(p)):
             raise ValueError('profile fit has no positive, finite support')
         p /= sums[:, None]
+        if not settled:
+            covered = np.where(observed, p, 0.0).sum(axis=1)[partial]
+            if np.any(covered <= 0):
+                raise ValueError('no valid pixel under the profile of a column')
+            total = measured[partial] / covered
+            settled = np.all(np.abs(total / rs[partial] - 1.0) < 1e-3) or iteration >= 30
+            rs[partial] = total
+            e = np.where(good, a, 0.0) / rs[:, None]
         if variance is None:
             v = (ron / gain) ** 2 + np.abs(rs[:, None] * p) / gain
         vare = empirical_variance()  # C updates before, rather than after, rejection.
         # C always refits once before beginning rejection; E and RS stay fixed.
-        if iteration == 0:
+        if iteration == 0 or not settled:
             continue
         reject = good & ((a - rs[:, None] * p) ** 2 >= nsigma**2 * v)
         if not np.any(reject):

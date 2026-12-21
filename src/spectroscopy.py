@@ -22,7 +22,7 @@ from .core import profiles as _profiles
 from .core.backends import select_backend as _select_backend
 from .core.tracing import (  # noqa: F401  (public re-exports)
     double_gaussian, gaussian, get_ccf, get_ccf_convolve, get_fwhm, get_mad_sigma,
-    get_pm_ccf, trace_fwhm, trace_spectrum,
+    bridge_masked_columns, get_pm_ccf, trace_coverage, trace_fwhm, trace_spectrum,
 )
 
 CCF = _OptionalModule('CCF')
@@ -199,7 +199,7 @@ def getP(data, centroids, aperture_radius, ron, gain, nsigma, polynomial_spacing
     # Return light fractions:
     return P
 
-def getOptimalSpectrum(data, centroids, aperture_radius, ron, gain, nsigma, polynomial_spacing, polynomial_order, min_column = None, max_column = None, P = None, return_P = False, data_variance = None, backend='auto', profile_method='polynomial', gp_options=None):
+def getOptimalSpectrum(data, centroids, aperture_radius, ron, gain, nsigma, polynomial_spacing, polynomial_order, min_column = None, max_column = None, P = None, return_P = False, data_variance = None, backend='auto', profile_method='polynomial', gp_options=None, weight_variance=None):
 
     """
     Given a 2D-spectrum, this function returns the optimal extracted spectrum using the algorithm detailed in Marsh (1989, PASP 101, 1032). 
@@ -248,6 +248,10 @@ def getOptimalSpectrum(data, centroids, aperture_radius, ron, gain, nsigma, poly
     data_variance : numpy.array
         (Optional) Array containing the variances of each of the points in the 2-D `data` array. If defined, the `ron` and `gain` will be ignored.
 
+    weight_variance : numpy.array
+        (Optional) Variances used for the weights of the pixels only (e.g., from `core.extraction.light_variance`); outlier rejection and errors
+        still follow `data_variance`. Uses the Python backend.
+
     Returns
     -------
 
@@ -270,6 +274,8 @@ def getOptimalSpectrum(data, centroids, aperture_radius, ron, gain, nsigma, poly
     if isinstance(P, SharedProfile):
         if backend not in ('auto', 'python'):
             raise ValueError('SharedProfile requires the Python backend')
+        if weight_variance is not None:
+            raise ValueError('weight_variance does not apply to a SharedProfile')
         if data_variance is None:
             raise ValueError('SharedProfile requires supplied data_variance')
         if aperture_radius != P.aperture_radius or polynomial_spacing != P.spacing:
@@ -287,7 +293,9 @@ def getOptimalSpectrum(data, centroids, aperture_radius, ron, gain, nsigma, poly
         raise ValueError('GP profile fitting requires the Python backend')
     if gp_options is not None and profile_method != 'gp':
         raise ValueError('gp_options requires profile_method="gp"')
-    Marsh = _select_backend('Marsh', 'python' if profile_method == 'gp' and backend == 'auto' else backend)
+    if weight_variance is not None and backend == 'c':
+        raise ValueError('weight_variance requires the Python backend')
+    Marsh = _select_backend('Marsh', 'python' if (profile_method == 'gp' or weight_variance is not None) and backend == 'auto' else backend)
     if P is not None:
         P = np.array(P, dtype=float, copy=True)
         if P.shape != data.shape or not np.all(np.isfinite(P)) or np.any(P < 0):
@@ -300,7 +308,7 @@ def getOptimalSpectrum(data, centroids, aperture_radius, ron, gain, nsigma, poly
     if Marsh is None:
         spectrum = _extraction.marsh_optimal(data, centroids, aperture_radius, ron, gain,
             nsigma, polynomial_spacing, P, min_column, max_column, data_variance,
-            allow_missing=profile_method == 'gp')
+            allow_missing=profile_method == 'gp', weight_variance=weight_variance)
         return (spectrum, P) if return_P else spectrum
 
     flattened_P = P.flatten().astype('double')

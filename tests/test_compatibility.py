@@ -279,7 +279,7 @@ def test_stage2_schema_filenames_and_cache(tmp_path, monkeypatch, zero_nans, pro
     assert set(result['traces']) == {'times','x','y','ycorrected','ysmoothed'}
     keys = {'times','original','original_err','corrected','corrected_err','wavelength_map','wavelengths'}
     if profile_method is not None:
-        keys |= {'P','Ps','extraction_settings'}
+        keys |= {'P','Ps','extraction_settings'} | ({'weight_variance'} if profile_method == 'polynomial' else set())
     assert set(result['spectra']) == keys
     assert result['spectra']['original'].shape == (3,441)
     assert np.all(np.isfinite(result['tso_err']))
@@ -298,3 +298,52 @@ def test_stage2_schema_filenames_and_cache(tmp_path, monkeypatch, zero_nans, pro
         jwst.stage2(inputs, zero_nans=zero_nans,scale_1f=False,
                     outputfolder=str(tmp_path),suffix='test',aperture_radius=7, **changed)
         assert len(list(folder.glob('spectra_optimal_test_gp_*.pkl'))) == 2
+
+
+def test_stage2_optimal_with_flagged_core_pixels(tmp_path, monkeypatch):
+    """Flagged core pixels of a bright PRISM-like spectrum, at the mode's own spacing (0.1 pixels): the trace and the
+    optimal spectrum of stage2 are those of the unflagged frames."""
+    from scipy.special import ndtr
+    rng = np.random.default_rng(3)
+    x = np.arange(512)
+    centers, width = 14.6 + 0.3*x/512, 0.6 + 0.5*x/512
+    edges = np.arange(33)[:, None] - 0.5
+    profile = np.diff(ndtr((edges - centers)/width), axis=0)
+    flux = 1e5*np.exp(-((x - 150)/120.)**2) + 5e3
+    model = profile*flux
+    error = np.sqrt(model/20. + 4.)
+    cube = model + rng.normal(size=(12,) + model.shape)*error
+    dq = np.zeros(cube.shape, dtype=np.uint32)
+    dq[:, 14, 100:130] = 1
+    dq[:, 15, [200, 300]] = 1
+    meta = NS(instrument=NS(name='NIRSPEC', filter='CLEAR', grating='PRISM', detector='NRS1', fixed_slit='S1600A1'),
+              subarray=NS(name='SUB512'))
+    class WCS:
+        def __call__(self, x, y):
+            return x*0., y*0., 1. + x/100.
+    monkeypatch.setattr(jwst, 'calwebb_spec2', NS(assign_wcs_step=NS(AssignWcsStep=NS(call=lambda x: x))))
+    monkeypatch.setattr(jwst, 'assign_wcs', NS(nrs_wcs_set_input=lambda *args: WCS()))
+    monkeypatch.setattr(jwst, 'wcstools', NS(grid_from_bounding_box=lambda bounds: np.meshgrid(np.arange(512), np.arange(32))))
+    def extract(name, flags, options):
+        (tmp_path/name).mkdir(exist_ok=True)
+        rate = NS(data=cube.copy(), err=np.broadcast_to(error, cube.shape).copy(), dq=flags, meta=meta)
+        inputs = {'rampstep': [rate], 'ints_per_segment': [12], 'times': 2450000. + np.arange(12)/86400.}
+        return jwst.stage2(inputs, mask_dq=True, scale_1f=False, outputfolder=str(tmp_path/name) + '/', suffix='t',
+                           optimal_extraction=True, extraction_backend='python', extraction_options=options)
+    results = {name: extract(name, flags, {'profile_integrations': 3})
+               for name, flags in (('flagged', dq), ('clean', np.zeros_like(dq)))}
+    assert results['flagged']['spectra']['Ps'].shape[0] == 3
+    y = {k: np.median(r['traces']['ysmoothed'], axis=0) for k, r in results.items()}
+    assert np.abs(y['flagged'] - y['clean']).max() < 0.1
+    columns = results['flagged']['traces']['x'].astype(int)
+    for r in results.values():
+        spectrum = np.median(r['spectra']['original'], axis=0)
+        np.testing.assert_allclose(spectrum, flux[columns], rtol=0.02)
+    # The profile and weights of one run, given to another, are used as they are:
+    fixed = extract('flagged', dq, {'profile': results['flagged']['spectra']['P'],
+                                    'weights': results['flagged']['spectra']['weight_variance']})
+    assert fixed['spectra']['Ps'].shape[0] == 0
+    np.testing.assert_allclose(fixed['spectra']['original'], results['flagged']['spectra']['original'], rtol=1e-10)
+    with pytest.raises(ValueError, match='profile must have shape'):
+        extract('flagged', dq, {'profile': np.ones((32, 5))})
+    assert 'weight_variance' not in extract('flagged', dq, {'profile_integrations': 3, 'weights': 'variance'})['spectra']

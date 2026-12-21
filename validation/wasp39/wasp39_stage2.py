@@ -9,7 +9,10 @@ static mask, wasp39_saturation_mask.py), its pixels are flagged DO_NOT_USE in ev
   python wasp39_stage2.py <folder> <variant> <first,first,...> <out.npz> [<reference work>
       [<mask.npy>]]
 Environment: WASP39_APERTURE (box half-width, pixels; default the mode's, 10 for PRISM) and
-WASP39_OPTIMAL=1 (optimal extraction; masked pixels get no weight); WASP39_KEEP_BAD=<groups.npy>
+WASP39_OPTIMAL=1 (optimal extraction; masked pixels get no weight), with WASP39_PROFILE=<P.npy>
+the spatial profile of an earlier run (measured from 300 integrations and saved there if the file does not
+exist; the weights' variances go with it, in <P>_weights.npy); WASP39_RATE=<file.fits>, the rates, instead of <folder>/<variant>_<first>.fits; WASP39_WORK=<folder>,
+the work folder, whose traces are reused if it has them; WASP39_KEEP_BAD=<groups.npy>
 (groups kept per pixel, wasp39_truncation.py): in the truncated pixels, the TELEGRAPH,
 OTHER_BAD_PIXEL and UNRELIABLE_BIAS/SLOPE flags are cleared (but for DO_NOT_USE pixels).
 """
@@ -44,7 +47,7 @@ firsts = [int(f) for f in sys.argv[3].split(',')]
 reference = Path(sys.argv[5]) if len(sys.argv) > 5 else None
 mask = np.load(sys.argv[6]) if len(sys.argv) > 6 else None
 start = time.monotonic()
-rates = [datamodels.open(str(folder/f'{variant}_{f:05d}.fits')) for f in firsts]
+rates = [datamodels.open(os.environ.get('WASP39_RATE', str(folder/f'{variant}_{f:05d}.fits'))) for f in firsts]
 # A rate fitted from the unsaturated groups is valid, but keeps the SATURATED flag, which
 # mask_dq would mask (in the integrations where the pixel saturates, not in the others):
 SATURATED = datamodels.dqflags.pixel['SATURATED']
@@ -64,7 +67,7 @@ for r in rates:
                                np.uint32(0))
 times = np.concatenate([np.asarray(r.int_times['int_mid_BJD_TDB']) + 2400000.5 for r in rates])
 inputs = {'rampstep': rates, 'times': times, 'ints_per_segment': [len(r.data) for r in rates]}
-work = Path(out).with_suffix('')
+work = Path(os.environ.get('WASP39_WORK', Path(out).with_suffix('')))
 (work/'pipeline_outputs').mkdir(parents=True, exist_ok=True)
 if reference is not None:
     traces = glob.glob(str(reference/'pipeline_outputs'/'traces*.pkl'))
@@ -75,11 +78,22 @@ if os.environ.get('WASP39_APERTURE'):
     options['aperture_radius'] = float(os.environ['WASP39_APERTURE'])
 if os.environ.get('WASP39_OPTIMAL') == '1':
     options['optimal_extraction'] = True
-outputs = ts.jwst.stage2(inputs, mask_dq=True, outputfolder=str(work) + '/', suffix=variant,
+    options['extraction_options'] = {'profile_integrations': 300}
+    profile = os.environ.get('WASP39_PROFILE')
+    if profile and Path(profile).exists():
+        options['extraction_options'] = {'profile': np.load(profile)}
+    weights = profile and profile.replace('.npy', '_weights.npy')
+    if weights and Path(weights).exists():
+        options['extraction_options']['weights'] = np.load(weights)
+outputs = ts.jwst.stage2(inputs, mask_dq=True, outputfolder=str(work) + '/', suffix=variant, write_products=False,
                          **options)
 spectra = outputs['spectra']
-np.savez(out, times=times, wavelengths=spectra['wavelengths'], spectra=spectra['corrected'],
-         spectra_err=spectra['corrected_err'], original=spectra['original'],
+if options.get('optimal_extraction') and profile and not Path(profile).exists():
+    np.save(profile, spectra['P'])
+if options.get('optimal_extraction') and weights and not Path(weights).exists():
+    np.save(weights, spectra['weight_variance'])
+np.savez(out, times=times, wavelengths=spectra['wavelengths'], spectra=np.asarray(spectra['corrected'], np.float32),
+         spectra_err=np.asarray(spectra['corrected_err'], np.float32), original=np.asarray(spectra['original'], np.float32),
          x=np.asarray(outputs['traces']['x']),
          trace=np.nanmedian(outputs['traces']['ysmoothed'], axis=0))
 for r in rates:

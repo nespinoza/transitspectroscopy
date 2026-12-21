@@ -74,13 +74,31 @@ saturation: each is the raw signal above which a pixel's reads are not used.
 
 The full definition, with figures, is in `validation/prism_multi/doc/calibration_limit/calibration_limit.pdf`.
 
+## Exposures that do not fit in memory
+
+The state must come from the whole exposure. When the segments cannot be held together, run the calibration twice.
+The first pass, on each part, saves a summary of the ramps as they reach the step
+(`parameters['charge_response'] = {'save_state': path, 'stop_after_state': True}`).
+`transitspectroscopy.jwst_references.combine_exposure_summaries` joins the summaries. The second pass reads the joined
+summary (`{'user_state': path}`).
+
+Fixing the state from each segment alone changes the result. On WASP-39 b PRISM (four segments) two to four pixels
+change their flag in the two middle segments. The white-light flux of those segments steps by 36 to 38 ppm at the
+segment boundaries, the white-light depth changes by -27 +- 2 ppm, and five 0.04 um bins change by 200 to 1000 ppm.
+
+## Extracting the spectra
+
+Box and optimal extraction (`ts.jwst.stage2`) both work on the step's rates. On WASP-39 b PRISM (20,494
+integrations) optimal extraction gives the depths of the box sum within 13 ppm from 0.7 to 2.7 µm, and errors per
+bin of 0.78 (3-4 µm) and 0.59 (4-5.3 µm) times those of the sum. Its weights must not follow the pixels' own
+variances: near saturated pixels that made the depths up to 230 ppm too deep (see {doc}`optimal-extraction`).
+
 ## Pending tests
 
-- **Per segment against whole exposure.** Correct one multi-segment exposure both ways and
-  compare the light curves. Look for a break in flux at the segment boundaries, in the white
-  light curve and in the columns whose pixels sit near the 50 kDN ceiling. WASP-39 b PRISM
-  (four segments) is the first case.
-- **Full `calwebb_detector1` run** with the step in place.
+- **Read weights and the zero group in the ramp fit.** The full `calwebb_detector1` run on WASP-39 b PRISM
+  (`validation/wasp39/wasp39_prism_chresp.sh`) matches SOSS order 1 to 175 ppm rms, against 696 ppm with the CRDS
+  linearity and saturation files, but sits about 100 ppm above the version 4 research pipeline, which also weights
+  the reads and uses the zero group. Those two pieces are not in the package yet.
 - **Training levels built with the pipeline's `refpix`** for new modes, so reference files follow
   the pipeline's convention from the start.
 - **Clamps outside the CRDS low band.** Measure clamps on the sky in SUB2048 columns below about 740 (G395H archive ramps) and check that CRDS / 0.9623 predicts them; until then the calibration-limit file is for PRISM SUB512 only.

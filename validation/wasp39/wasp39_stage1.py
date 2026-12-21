@@ -8,6 +8,16 @@ with the CRDS linearity correction or a self correction of given coefficients (v
   python wasp39_stage1.py <uncal> <folder> <first> <last> <variant> <coefficients.npz>
       <groups.npy>
   python wasp39_stage1.py <uncal> <folder> <first> <last> fit
+  python wasp39_stage1.py <uncal> <folder> <first> <last> chrespstate <response.fits> <limit.fits>
+  python wasp39_stage1.py <uncal> <folder> <first> <last> chresp<name> <response.fits> <limit.fits>
+      <state.npz>
+The 'chresp' variants replace the linearity step by the charge-response correction (reference
+file <response.fits>) and give the saturation step the calibration-limit file <limit.fits>
+(n_pix_grow_sat = 0). 'chrespstate' only saves what the correction fixes per exposure from this
+chunk (chrespstate_<first>.npz: median ramp and saturation counts as the ramps reach the step);
+the other chresp variants take the summary of the whole exposure (or of whatever set of chunks
+should fix it), jwst_references.combine_exposure_summaries of those files.
+With WASP39_RATE=<file.fits> in the environment the rates go to that file (overwritten).
 The first two save the rates per integration as <variant>_<first>.fits (variance arrays
 dropped; stage 2 does not use them; one-group ramps kept, suppress_one_group = False); 'fit' runs detector_calibration(self_linearity=True,
 stop_after_fit) and keeps the saved fit (mean ramps and counts) as selffit_<first>.npz.
@@ -114,7 +124,21 @@ name = Path(uncal).name
 write_chunk(uncal, work/name, first, last)
 start = time.monotonic()
 dataset = ts.jwst.load([str(work/name)], outputfolder=str(work))
-if variant == 'fit':
+if variant == 'chrespstate':
+    dataset.detector_calibration(save=False, charge_response=sys.argv[6], calibration_limit=sys.argv[7],
+                                 parameters={'charge_response': {'save_state': str(folder/f'chrespstate{tag}.npz'),
+                                                                 'stop_after_state': True}})
+elif variant.startswith('chresp'):
+    dataset.detector_calibration(save=False, charge_response=sys.argv[6], calibration_limit=sys.argv[7],
+                                 parameters={'ramp_fit': {'suppress_one_group': False},
+                                             'charge_response': {'user_state': sys.argv[8]}})
+    dataset.fit_ramps(save=False)
+    rateints = dataset.rateints_per_segment[0]
+    for array in ('var_poisson', 'var_rnoise', 'var_flat'):
+        if rateints.hasattr(array):
+            delattr(rateints, array)
+    rateints.save(Path(os.environ.get('WASP39_RATE', folder/f'{variant}{tag}.fits')))
+elif variant == 'fit':
     dataset.detector_calibration(self_linearity=True, save=True,
                                  parameters={'self_linearity': {'stop_after_fit': True}})
     shutil.move(dataset.self_linearity_file, folder/f'selffit{tag}.npz')
@@ -142,7 +166,7 @@ else:
     for array in ('var_poisson', 'var_rnoise', 'var_flat'):
         if rateints.hasattr(array):
             delattr(rateints, array)
-    rateints.save(folder/f'{variant}{tag}.fits')
+    rateints.save(Path(os.environ.get('WASP39_RATE', folder/f'{variant}{tag}.fits')))
 shutil.rmtree(work, ignore_errors=True)
 print(f'{variant} {first}-{last}: {time.monotonic() - start:.0f} s, peak '
       f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/2**30:.1f} GB', flush=True)
