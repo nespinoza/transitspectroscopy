@@ -18,6 +18,8 @@ photometry      Aperture, background, centroid and 2-D GP PSF photometry.
 ramps           Correlated adjacent-read ramp fitting.
 detector        Detector-level corrections: pedestals, 1/f, jumps, LOOM/ROEBA, masks.
 linearity       Self non-linearity correction fitted on the science ramps.
+charge_response Per-pixel linearisation and charge moving between pixels (trained response model).
+calibration_limit  Signal limit above which pixels cannot be calibrated (saturation-type reference).
 timeseries      Outlier detection in time series.
 binning         Binning of spectra at a given resolving power.
 provenance      File hashes and other provenance helpers.

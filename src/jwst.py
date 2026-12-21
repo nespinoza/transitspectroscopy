@@ -33,6 +33,8 @@ from .timeseries import *
 from . import instruments
 from .config import DEPRECATED_STAGE2_KEYWORDS, STAGE2_ARGUMENTS, ExtractionConfig
 from .core.linearity import SelfLinearity, fit_self_linearity, mean_ramp_sums
+from .core.charge_response import ChargeResponse
+from .jwst_references import charge_response_step, prepare_charge_response
 from .core.detector import (cc_uniluminated_outliers, correct_1f, get_last_minus_first,  # noqa: F401
                             get_loom, get_roeba, get_uniluminated_mask, group_1f_correct,
                             spill_filter, subtract_side_pedestal, tso_jump_flags)
@@ -1099,6 +1101,29 @@ class load(object):
         mark_self_linearity(output)
         return output
 
+    def _charge_response_step(self, ramp, **parameters):
+        """
+        Linearity step of the charge-response correction (`charge_response_step`) on one
+        segment, with what `prepare_charge_response` fixed for the exposure; saved like the
+        JWST step's product when ``parameters`` ask for it.
+        """
+
+        options = dict(self.charge_response_options)
+        state = self.charge_response_state
+        if options.pop('per_segment', False):
+
+            # The state of this segment alone (what a pipeline step sees: one segment per call):
+            _, state = prepare_charge_response([ramp], self.charge_response)
+
+        output = charge_response_step(ramp, self.charge_response, state, **options)
+        if parameters.get('save_results'):
+
+            index = next(i for i, r in enumerate(self.ramps_per_segment) if r is ramp)
+            output.save(self.datanames[index]+'_'+parameters['suffix']+'.fits',
+                        dir_path = parameters['output_dir'])
+
+        return output
+
     def _apply_step(self, step, ramps, save = True):
         """
         Run the detector step ``step`` on the list of ramps ``ramps`` (see `_run_step`), and
@@ -1194,7 +1219,8 @@ class load(object):
     def detector_calibration(self, parameters = {}, use_tso_jump = True, group_1f = False, save = True, suffix = '', outputfolder = None,
                              group_difference_1f = True, group_difference_1f_domain = None,
                              ramp_fit_method = None, ramp_fit_options = None,
-                             self_linearity = False, self_linearity_coefficients = None, **kwargs):
+                             self_linearity = False, self_linearity_coefficients = None,
+                             charge_response = None, calibration_limit = None, **kwargs):
         """
         This function performs detector-level calibration --- i.e., most of what is Stage1 in the STScI JWST pipeline,
         but not performing ramp-fitting nor CDS. In other words, this stops at the jump step.
@@ -1273,6 +1299,30 @@ class load(object):
             a file written by `SelfLinearity.save` (or any ``.npz`` file with ``a2``, ``a3``
             and ``top`` maps of the subarray). Default is None.
 
+        charge_response : str or transitspectroscopy.core.charge_response.ChargeResponse
+            (Optional) Charge-response reference file (or model) whose correction replaces the
+            linearity step (see `transitspectroscopy.core.charge_response`): each read is taken
+            back to charge through the pixel's own curve, and the charge the model says moved
+            between pixels during each group difference is removed. What it fixes per exposure
+            (valid group differences, trace profile, reads past the limit) comes from the
+            median ramp of all the segments. Options go in ``parameters['charge_response']``:
+            ``refit_profile`` (refit the trace profile per integration instead of once per
+            exposure; default False), ``spill_rows`` and ``spill_cols`` (neighbours of a pixel
+            past its limit that get DO_NOT_USE from its first flagged read on; default 2 and 1),
+            ``exposure_flags`` (saturation flags set once per exposure, by majority over
+            the integrations; default True) and ``per_segment`` (fix all of this from each
+            segment's own median ramp instead of the exposure's, as a pipeline step that gets
+            one segment per call would; default False). Products carry ``chresp`` in their suffix. Cannot
+            be combined with ``self_linearity``. Default is None.
+
+        calibration_limit : str
+            (Optional) Calibration-limit reference file (raw DN above which a pixel cannot be
+            calibrated, in the layout of a saturation reference; see
+            `transitspectroscopy.jwst_references.write_calibration_limit`), given to the
+            saturation step as ``override_saturation`` with ``n_pix_grow_sat = 0``, so only the
+            pixel at its limit is flagged (unless set in ``parameters['saturation']``).
+            Default is None.
+
         """
 
         if ramp_fit_method is not None:
@@ -1303,6 +1353,30 @@ class load(object):
 
             # Distinct product names, so that CRDS-corrected products are never reloaded:
             suffix = suffix+'_selflin' if suffix != '' else 'selflin'
+
+        self.charge_response = None
+        self.charge_response_options = dict(parameters.get('charge_response', {}))
+        unknown = set(self.charge_response_options) - {'refit_profile', 'spill_rows', 'spill_cols',
+                                                      'exposure_flags', 'per_segment'}
+        if unknown:
+
+            raise ValueError(f"Unknown parameters['charge_response'] options: {sorted(unknown)}")
+
+        if self.charge_response_options and charge_response is None:
+
+            raise ValueError("parameters['charge_response'] needs charge_response")
+
+        if charge_response is not None:
+
+            if self.use_self_linearity:
+
+                raise ValueError('charge_response and self_linearity both replace the linearity step; choose one')
+
+            self.charge_response = (charge_response if isinstance(charge_response, ChargeResponse)
+                                    else ChargeResponse.load(charge_response))
+            self.charge_response_source = ('given' if isinstance(charge_response, ChargeResponse)
+                                           else str(charge_response))
+            suffix = suffix+'_chresp' if suffix != '' else 'chresp'
 
         self.suffix = suffix
 
@@ -1349,6 +1423,16 @@ class load(object):
             raise ValueError("group_difference_1f_domain must be 'groups' or 'differences'")
 
         self.calibration_parameters['group_difference_1f'] = options
+
+        if calibration_limit is not None:
+
+            self.calibration_parameters['saturation'].setdefault('override_saturation', str(calibration_limit))
+            self.calibration_parameters['saturation'].setdefault('n_pix_grow_sat', 0)
+
+        if self.charge_response is not None:
+
+            self.calibration_parameters['charge_response'] = dict(self.charge_response_options,
+                                                                  source = self.charge_response_source)
 
         # Print some information to the user:
         print('\t [START] Detector-level Calibration\n\n')
@@ -1407,6 +1491,10 @@ class load(object):
             self.calibration_parameters['self_linearity'] = dict(self.self_linearity_options,
                                                                  source = source)
 
+        if self.charge_response is not None:
+
+            self.step_calls['linearity'] = self._charge_response_step
+
         self.step_calls['clean_flicker_noise'] = calwebb_detector1.clean_flicker_noise_step.CleanFlickerNoiseStep.call
 
         # Now go step-by-step checking which steps were done. If linearity was done and saved, read it:
@@ -1430,6 +1518,15 @@ class load(object):
 
                             print('\t >> Self non-linearity correction fitted; stopping.\n')
                             return
+
+                    if step == 'linearity' and self.charge_response is not None:
+
+                        self.charge_response_state = None
+                        if not self.charge_response_options.get('per_segment', False):
+
+                            print('\t >> Charge-response correction: preparing it from the median ramp...\n')
+                            self.charge_response, self.charge_response_state = prepare_charge_response(
+                                self.ramps_per_segment, self.charge_response)
 
                     self._run_step(step)
                     self.status[step] = 'COMPLETE'
