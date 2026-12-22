@@ -40,6 +40,8 @@ exposure, so a pixel near a threshold cannot switch treatment part-way through a
 
 With `per_segment=True` they come from each segment's own median ramp. This is what a step in
 the JWST pipeline sees, because the pipeline gives a step one segment file per call.
+Do not use it for a transit split over several segments: on WASP-39 b PRISM it changed six of 118
+bins, all below 2 µm, by 100 to 1000 ppm.
 
 ## Flags
 
@@ -95,7 +97,8 @@ variances: near saturated pixels that made the depths up to 230 ppm too deep (se
 
 ## Test on WASP-39 b PRISM
 
-The full `calwebb_detector1` run (`validation/wasp39/wasp39_prism_chresp.sh`) matches SOSS order 1 to about 175 ppm rms, against
+The full exposure, with the package calling each `calwebb_detector1` step
+(`validation/wasp39/wasp39_prism_chresp.sh`), matches SOSS order 1 to about 175 ppm rms, against
 696 ppm with the CRDS linearity and saturation files. With the rates from [read weights](ramp-fitting.md) the rms is
 about 140 ppm.
 
