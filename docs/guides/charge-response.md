@@ -93,12 +93,29 @@ integrations) optimal extraction gives the depths of the box sum within 13 ppm f
 bin of 0.78 (3-4 µm) and 0.59 (4-5.3 µm) times those of the sum. Its weights must not follow the pixels' own
 variances: near saturated pixels that made the depths up to 230 ppm too deep (see {doc}`optimal-extraction`).
 
+## Test on WASP-39 b PRISM
+
+The full `calwebb_detector1` run (`validation/wasp39/wasp39_prism_chresp.sh`) matches SOSS order 1 to about 175 ppm rms, against
+696 ppm with the CRDS linearity and saturation files. With the rates from [read weights](ramp-fitting.md) the rms is
+about 140 ppm.
+
+Both runs first came out about 100 ppm deeper than the research pipeline (version 4). Most of that was the
+light-curve fit, not the detector steps. The flux settles by a few hundred ppm over the first hours of the exposure; a
+straight-line baseline cannot follow that, so the line sits too high during the transit and the depth comes out too large.
+Version 4 fits a line plus a slow exponential. With the same baseline here (`wasp39_spectrum.py --baseline settling`):
+
+| White-light depth (ppm) | line | line + settling | parabola |
+|---|---|---|---|
+| optimal, JWST ramp fit | 21335 ± 14 | 21265 ± 12 | 21224 ± 16 |
+| optimal, read weights | 21346 ± 15 | 21240 ± 12 | 21198 ± 15 |
+
+The optimal, read-weighted spectrum then agrees with version 4 to within about 40 ppm in every band from 0.6 to 4.2 µm.
+The settling term fits best of the three, but the parabola is 40 ppm shallower, so the baseline alone leaves
+an uncertainty of about that size on the absolute depth. Numbers and figure:
+`validation/wasp39/wasp39_baseline_compare.py`.
+
 ## Pending tests
 
-- **Read weights and the zero group in the ramp fit.** The full `calwebb_detector1` run on WASP-39 b PRISM
-  (`validation/wasp39/wasp39_prism_chresp.sh`) matches SOSS order 1 to 175 ppm rms, against 696 ppm with the CRDS
-  linearity and saturation files, but sits about 100 ppm above the version 4 research pipeline, which also weights
-  the reads and uses the zero group. Those two pieces are not in the package yet.
 - **Training levels built with the pipeline's `refpix`** for new modes, so reference files follow
   the pipeline's convention from the start.
 - **Clamps outside the CRDS low band.** Measure clamps on the sky in SUB2048 columns below about 740 (G395H archive ramps) and check that CRDS / 0.9623 predicts them; until then the calibration-limit file is for PRISM SUB512 only.

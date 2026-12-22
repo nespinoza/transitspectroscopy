@@ -56,7 +56,7 @@ above it keep the historical interface and add the JWST-specific layers.
 
 ```{eval-rst}
 .. automodule:: transitspectroscopy.ramp_fitting
-   :members: fit_model, detector1_class
+   :members: fit_model, fit_read_weights, detector1_class
 ```
 
 ## Light-curve fitting
@@ -116,6 +116,15 @@ calibrated dataset, use `transitspectroscopy.jwst.load.inspect_ramps` (see
 
 .. automodule:: transitspectroscopy.core.ramps
    :members: fit_ramps, difference_weights, validate_selection
+
+.. automodule:: transitspectroscopy.core.charge_response
+   :members:
+
+.. automodule:: transitspectroscopy.core.calibration_limit
+   :members:
+
+.. automodule:: transitspectroscopy.core.read_weights
+   :members:
 
 .. automodule:: transitspectroscopy.core.linearity
    :members: SelfLinearity, fit_self_linearity, mean_ramp_sums

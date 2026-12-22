@@ -232,7 +232,8 @@ def term_arrays(names, X, F, I, ceiling=5e4, scale=6e4, onset=36e3, onset_width=
 class ExposureState:
     """what is fixed once per exposure, from its median ramp: valid group differences, the same with every pixel
     given a light (profile fit), the trace profile shapes, the flagged group differences, the bad pixels and the
-    pixels already flagged at the first read (``first_read``, (nr, nc); every difference of theirs is flagged)"""
+    pixels already flagged at the first read (``first_read``, (nr, nc); every difference of theirs is flagged), and
+    the median ramp itself (``median_ramp``, (ng, nr, nc), recorded levels)"""
     valid: np.ndarray
     valid_light: np.ndarray
     shapes: tuple
@@ -241,6 +242,7 @@ class ExposureState:
     origin: tuple
     crop: tuple = None
     first_read: np.ndarray = None
+    median_ramp: np.ndarray = None
 
     def flagged_reads(self):
         """(ng, nr, nc) flagged reads: read k + 1 where group difference k is flagged, read 0 where ``first_read``"""
@@ -390,7 +392,7 @@ class ChargeResponse:
         first = Xmed[0] >= lim                                     # past the limit at the first read already
         flagged = (np.cumsum((Xmed[1:] >= lim) | full, axis=0) > 0) | first
         return ExposureState(valid=ok, valid_light=okp, shapes=shapes, flagged=flagged, bad=bad_w, origin=tuple(origin),
-                             crop=(rs, cs), first_read=first)
+                             crop=(rs, cs), first_read=first, median_ramp=Xmed)
 
     def charge_moved(self, X, state, refit_profile=False):
         """M (..., ng-1, nr, nc): charge moved into each pixel during each group difference of ramps X (..., ng, nr,

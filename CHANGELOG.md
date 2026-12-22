@@ -22,6 +22,10 @@ Detailed development notes for the work below are in `docs/dev-notes/`.
   calibration, aperture photometry and a shared 2-D GP PSF.
 - Alternative correlated adjacent-read ramp fitter (`ramp_fit_method='sparta'`, see
   `docs/guides/ramp-fitting.md`), selectable in `ts.jwst.load`, `stage1` and MIRI calibration.
+- Charge-response correction in place of the linearity step (`detector_calibration(charge_response=...,
+  calibration_limit=...)`, see `docs/guides/charge-response.md`), trained for NIRSpec PRISM SUB512.
+- Ramp fit with read weights calibrated on transits, which also uses the zero group
+  (`ramp_fit_method='read_weights'`, see `docs/guides/ramp-fitting.md`).
 - `ramps_err_available` in `ts.jwst.load`, flagging which integrations carry ramp errors.
 - Interactive ramp viewer (`ts.utils.inspect_ramps`, `ts.utils.RampViewer`, and
   `ts.jwst.load.inspect_ramps` for the ramps of any calibration stage; see

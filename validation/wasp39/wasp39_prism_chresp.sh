@@ -8,6 +8,8 @@
 #   chresp     stage 1 + stage 2 with the exposure's state
 #   chrespseg  the same with each segment's own state (what a pipeline step that gets one
 #              segment per call would do)
+#   chresprw   as chresp, with the rates from the zero group and the group differences, weighted by
+#              their errors on training transits (prism_multi/read_weight_reference.py writes the file)
 #   reference  only the chunk whose trace and profile the others use (run first by the two above)
 # Default: state, chresp, chrespseg. Box and optimal spectra come from the same rates, with the
 # mode's default aperture: spec_<variant>_<box|opt>_seg00N_<first>.npz. Every chunk's rates
@@ -26,6 +28,9 @@ out=runs/wasp39/prism_chresp
 ref=$PWD/runs/prism_multi/ref
 response=$ref/prism_nrs1_sub512_charge_response.fits
 limit=$ref/prism_nrs1_calibration_limit.fits
+# read weights: WASP-39 b's depth, and the sum over the integrations of (transit shape - its mean)^2
+export WASP39_READ_ERRORS=$ref/prism_nrs1_sub512_read_errors.fits
+export WASP39_DEPTH=0.0213215 WASP39_LEVERAGE=3856.8
 mkdir -p $out/logs
 chunks() {  # first,last of the $2 chunks of a segment
   n=$($P -c "from astropy.io import fits; print(fits.getval('$1', 'NAXIS4', 1))")

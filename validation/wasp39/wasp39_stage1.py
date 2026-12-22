@@ -17,6 +17,9 @@ file <response.fits>) and give the saturation step the calibration-limit file <l
 chunk (chrespstate_<first>.npz: median ramp and saturation counts as the ramps reach the step);
 the other chresp variants take the summary of the whole exposure (or of whatever set of chunks
 should fix it), jwst_references.combine_exposure_summaries of those files.
+chresprw<name> also takes the rates from the zero group and the group differences, weighted by their
+errors on training transits (ramp_fit_method = 'read_weights'), with WASP39_READ_ERRORS=<errors.fits>
+and WASP39_DEPTH and WASP39_LEVERAGE (the target's; ramp_fitting.fit_read_weights) in the environment.
 With WASP39_RATE=<file.fits> in the environment the rates go to that file (overwritten).
 The first two save the rates per integration as <variant>_<first>.fits (variance arrays
 dropped; stage 2 does not use them; one-group ramps kept, suppress_one_group = False); 'fit' runs detector_calibration(self_linearity=True,
@@ -129,10 +132,19 @@ if variant == 'chrespstate':
                                  parameters={'charge_response': {'save_state': str(folder/f'chrespstate{tag}.npz'),
                                                                  'stop_after_state': True}})
 elif variant.startswith('chresp'):
-    dataset.detector_calibration(save=False, charge_response=sys.argv[6], calibration_limit=sys.argv[7],
+    fit = {}
+    if variant.startswith('chresprw'):
+        fit = dict(ramp_fit_method='read_weights', ramp_fit_options=dict(
+            errors=os.environ['WASP39_READ_ERRORS'], depth=float(os.environ['WASP39_DEPTH']),
+            leverage=float(os.environ['WASP39_LEVERAGE'])))
+    dataset.detector_calibration(save=False, charge_response=sys.argv[6], calibration_limit=sys.argv[7], **fit,
                                  parameters={'ramp_fit': {'suppress_one_group': False},
                                              'charge_response': {'user_state': sys.argv[8]}})
     dataset.fit_ramps(save=False)
+    if fit:
+        d = dataset.ramp_fit_diagnostics[0]
+        np.savez(folder/f'readweights{tag}.npz', **{k: v for k, v in d.items() if k not in ('provenance', 'replaced')},
+                 replaced=(d['replaced'] > 0).mean(0), ratio=d['provenance']['zero_ratio'])
     rateints = dataset.rateints_per_segment[0]
     for array in ('var_poisson', 'var_rnoise', 'var_flat'):
         if rateints.hasattr(array):

@@ -18,12 +18,22 @@ import numpy as np
 
 def validate_selection(method, options=None):
     """Validate backend selection before any calibration or file access."""
-    if method not in ('jwst', 'sparta'):
-        raise ValueError("ramp_fit_method must be 'jwst' or 'sparta'")
+    if method not in ('jwst', 'sparta', 'read_weights'):
+        raise ValueError("ramp_fit_method must be 'jwst', 'sparta' or 'read_weights'")
     if options is not None and not isinstance(options, dict):
         raise TypeError('ramp_fit_options must be a dictionary')
     if method == 'jwst' and options:
         raise ValueError('Use the existing ramp_fit step parameters for the JWST backend')
+    if method == 'read_weights':
+        required = {'errors', 'depth', 'leverage'}
+        unknown = set(options or {}) - required - {
+            'gain', 'read_noise', 'override_gain', 'override_readnoise', 'zero_ratio', 'reset_window'}
+        if unknown:
+            raise ValueError(f'Unknown read_weights ramp options: {sorted(unknown)}')
+        missing = required - set(options or {})
+        if missing:
+            raise ValueError(f'read_weights needs ramp_fit_options {sorted(missing)}')
+        return
     allowed = {
         'gain',
         'read_noise',

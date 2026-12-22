@@ -1152,22 +1152,29 @@ class load(object):
         Fit self.ramps_per_segment with the selected ramp-fitting method (see `fit_ramps`). With
         ``use_saved``, rates saved by an earlier run of the STScI ramp fit are loaded instead;
         without it, the STScI ramp fit neither loads nor saves its products (``save`` only
-        applies to the sparta backend).
+        applies to the sparta and read_weights backends).
         """
 
         self.rateints_per_segment = []
 
-        if getattr(self, 'ramp_fit_method', 'jwst') == 'sparta':
-            from .ramp_fitting import fit_model, jump_step_options
+        method = getattr(self, 'ramp_fit_method', 'jwst')
+        if method in ('sparta', 'read_weights'):
+            from .ramp_fitting import fit_model, fit_read_weights, jump_step_options
             self.ramp_fit_diagnostics = []
-            options = jump_step_options(self.ramp_fit_options, getattr(self, 'use_tso_jump', False))
+            if method == 'sparta':
+                options = jump_step_options(self.ramp_fit_options, getattr(self, 'use_tso_jump', False))
+            else:
+                step_options = getattr(self, 'charge_response_options', {})
+                options = dict(self.ramp_fit_options, state=getattr(self, 'charge_response_state', None),
+                               charge_response=getattr(self, 'charge_response', None),
+                               **{k: step_options[k] for k in ('spill_rows', 'spill_cols') if k in step_options})
             for name, ramp in zip(self.datanames, self.ramps_per_segment):
-                rate, rateints, diagnostics = fit_model(ramp, **options)
+                rate, rateints, diagnostics = (fit_model if method == 'sparta' else fit_read_weights)(ramp, **options)
                 try:
                     if save:
                         from pathlib import Path
                         import json
-                        base = Path(self.outputfolder)/'ts_outputs'/f'{name}_{self.actual_suffix}sparta'
+                        base = Path(self.outputfolder)/'ts_outputs'/f'{name}_{self.actual_suffix}{method}'
                         rate.save(str(base)+'_rate.fits')
                         rateints.save(str(base)+'_rateints.fits')
                         np.savez_compressed(str(base)+'_ramp_diagnostics.npz',
@@ -1177,7 +1184,7 @@ class load(object):
                     rate.close()
                 self.rateints_per_segment.append(rateints)
                 self.ramp_fit_diagnostics.append(diagnostics)
-            self.calibration_parameters['Ramp-fitting method'] = 'sparta'
+            self.calibration_parameters['Ramp-fitting method'] = method
             self.calibration_parameters['Ramp-fitting provenance'] = [d['provenance'] for d in self.ramp_fit_diagnostics]
             self.datatype = 'ramps and rates per integration'
             self.merge_rateints_segments()
@@ -1275,12 +1282,15 @@ class load(object):
         ramp_fit_method : str
             (Optional) ramp fit of `fit_ramps`: ``'jwst'`` (the JWST ramp-fitting step) or
             ``'sparta'`` (the correlated fit of the group differences, arXiv:2305.06240; see
-            `transitspectroscopy.ramp_fitting`), replacing the one selected in `load`. Default
-            is None (keep it).
+            `transitspectroscopy.ramp_fitting`) or ``'read_weights'`` (the zero group and the
+            group differences, weighted by their errors on training transits; needs
+            ``charge_response``; see `transitspectroscopy.ramp_fitting.fit_read_weights`),
+            replacing the one selected in `load`. Default is None (keep it).
 
         ramp_fit_options : dict
-            (Optional) options of the ``'sparta'`` ramp fit, with ``ramp_fit_method``. Default
-            is None (none). With ``use_tso_jump``, the TSO jump flags alone define the excluded
+            (Optional) options of the ``'sparta'`` or ``'read_weights'`` ramp fit, with
+            ``ramp_fit_method`` (``'read_weights'`` needs ``errors``, ``depth`` and
+            ``leverage``). Default is None (none). With ``'sparta'`` and ``use_tso_jump``, the TSO jump flags alone define the excluded
             differences: SPARTA's own rejection is off unless ``sigma`` is given here.
 
         self_linearity : bool
@@ -1761,7 +1771,7 @@ class load(object):
 
         # Read data in for the dataset; detect what kind of product these are first:
         self.datatype = self.check_dataset()
-        if ramp_fit_method == 'sparta' and self.datatype != 'ramps':
+        if ramp_fit_method != 'jwst' and self.datatype != 'ramps':
             raise ValueError('Selecting an alternative ramp fitter requires ramp inputs, not rateints')
 
         # Open the data, extract timestamps and useful (to transitspectroscopy) information about the instrument/mode:
@@ -2708,6 +2718,10 @@ def stage1(uncal_filenames, maximum_cores = 'all', background_model = None, outp
 
     from .ramp_fitting import validate_selection, fit_model, jump_step_options
     validate_selection(ramp_fit_method, ramp_fit_options)
+    if ramp_fit_method == 'read_weights':
+
+        raise ValueError("ramp_fit_method = 'read_weights' needs the charge-response step: use "
+                         '`load` and `detector_calibration(charge_response = ...)` instead of stage1')
 
     # Add _ if suffix is given to the actual_suffix:
     if suffix != '':

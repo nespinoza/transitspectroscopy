@@ -9,6 +9,9 @@ and scaled by the residual scatter and the time-averaging beta factor. Two varia
 same mode can also be differenced on their light-curve ratio (paired; see --reference).
   python wasp39_spectrum.py <mode: prism|soss> <out.npz> <spec.npz> [...] --edges e0,e1,...
       [--skip N] [--drop i,j,...] [--reference <spec.npz> ...] [--ld <spectrum.npz>]
+      [--baseline linear|quadratic|settling]
+--baseline settling adds an exponential A exp(-t/tau) to the line (tau fitted to the white light and
+kept for the bins, A free in each); quadratic adds a parabola instead. Default: linear.
 --drop leaves out single integrations (counted after --skip).
 With --ld, q1 and q2 of every bin are fixed to those of another output of this script (e.g. a
 fit with wider bins), interpolated linearly in wavelength; only Rp/R* and the baseline are fitted
@@ -64,12 +67,39 @@ def beta(residuals, sizes=(10, 30, 100, 300)):
     return max(1., np.mean(values)) if values else 1.
 
 
-def fit(flux, times, mode, x, start=(0.145, 0.3, 0.3), fixed_ld=None):
-    """Rp/R*, q1, q2 and a linear baseline; returns rp, its error, q1, q2, rms, residuals.
+def baseline_terms(x, times, kind='linear', tau=None):
+    """Columns of the baseline: 1, x, and x^2 or exp(-t/tau) (t from the first time, tau in days)."""
+    terms = [np.ones_like(x), x]
+    if kind == 'quadratic':
+        terms.append(x**2)
+    elif kind == 'settling':
+        terms.append(np.exp(-(times - times[0])/tau))
+    elif kind != 'linear':
+        raise ValueError(f'unknown baseline {kind!r}')
+    return np.stack(terms, 1)
+
+
+def fit_tau(flux, times, mode, x, rp, q1, q2, taus=np.geomspace(0.005, 0.2, 60)):
+    """Settling timescale (days) of the white light: transit shape and tau fitted together."""
+    def cost(p):
+        if not (0 < p[0] < 0.3 and 0 < p[1] < 1 and 0 < p[2] < 1 and np.log(taus[0]) < p[3] < np.log(taus[-1])):
+            return 1e10
+        shape = transit(times, mode, *p[:3])
+        design = baseline_terms(x, times, 'settling', np.exp(p[3]))*shape[:, None]
+        return np.sum((flux - design @ np.linalg.lstsq(design, flux, rcond=None)[0])**2)
+    grid = [cost((rp, q1, q2, np.log(tau))) for tau in taus]
+    best = minimize(cost, (rp, q1, q2, np.log(taus[int(np.argmin(grid))])), method='Nelder-Mead',
+                    options=dict(maxiter=4000, xatol=1e-6, fatol=1e-14))
+    return np.exp(best.x[3])
+
+
+def fit(flux, times, mode, x, start=(0.145, 0.3, 0.3), fixed_ld=None, design=None):
+    """Rp/R*, q1, q2 and a baseline (columns of ``design``; default a line); returns rp, its error, q1, q2, rms, residuals.
 
     With ``fixed_ld`` (q1, q2), only Rp/R* and the baseline are fitted.
     """
-    design = np.stack([np.ones_like(x), x], 1)
+    if design is None:
+        design = baseline_terms(x, times)
     if fixed_ld is not None:
         return fit_fixed(flux, times, mode, x, start[0], fixed_ld, design)
 
@@ -167,12 +197,21 @@ x = (times - times.mean())/(times.max() - times.min())
 fluxes, centres, ncolumns, good = bin_fluxes(spectra, wavelengths, edges)
 white = np.nansum(spectra[:, good & (wavelengths >= edges[0]) & (wavelengths < edges[-1])], 1)
 white = white/np.median(white)
+kind = options.get('baseline', ['linear'])[0]
+tau, design = None, None
 rp_w, e_w, q1_w, q2_w, rms_w, res_w = fit(white, times, mode, x)
+if kind != 'linear':
+    if kind == 'settling':
+        tau = fit_tau(white, times, mode, x, rp_w, q1_w, q2_w)
+        print(f'settling timescale {24*tau:.2f} h (its uncertainty is not in the depth errors)')
+    design = baseline_terms(x, times, kind, tau)
+    rp_w, e_w, q1_w, q2_w, rms_w, res_w = fit(white, times, mode, x, (rp_w, q1_w, q2_w), design=design)
 print(f'{mode} {files[0]}...: {len(times)} integrations; white Rp/R* {rp_w:.5f} +- {e_w:.5f}, '
       f'depth {1e6*rp_w**2:.0f} +- {2e6*rp_w*e_w:.0f} ppm, q1 {q1_w:.3f} q2 {q2_w:.3f}, '
       f'rms {1e6*rms_w:.0f} ppm', flush=True)
 results = dict(edges=edges, centres=centres, ncolumns=ncolumns, white=np.array(
-    [rp_w**2, 2*rp_w*e_w, q1_w, q2_w, rms_w]), white_residuals=res_w, times=times)
+    [rp_w**2, 2*rp_w*e_w, q1_w, q2_w, rms_w]), white_residuals=res_w, times=times, baseline=np.array(kind),
+    tau=np.array(np.nan if tau is None else tau))
 depth, error, q1s, q2s, rms = [], [], [], [], []
 fixed = [None]*len(fluxes)
 if 'ld' in options:
@@ -186,7 +225,7 @@ for f, ld in zip(fluxes, fixed):
         depth.append(np.nan); error.append(np.nan); q1s.append(np.nan); q2s.append(np.nan)
         rms.append(np.nan)
         continue
-    rp, e, q1, q2, s, _ = fit(f, times, mode, x, (rp_w, q1_w, q2_w), ld)
+    rp, e, q1, q2, s, _ = fit(f, times, mode, x, (rp_w, q1_w, q2_w), ld, design)
     depth.append(rp**2); error.append(2*rp*e); q1s.append(q1); q2s.append(q2); rms.append(s)
 results.update(depth=np.array(depth), error=np.array(error), q1=np.array(q1s),
                q2=np.array(q2s), rms=np.array(rms))

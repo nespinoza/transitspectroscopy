@@ -122,6 +122,47 @@ the components before unit conversion are `s * sum(alpha²)` and
 `R² * (2 sum(alpha²) - 2 sum(alpha[j] alpha[j+1]))`. `INT_TIMES`, applicable
 metadata and reference names survive into the rate datamodels.
 
+## Read weights calibrated on transits
+
+`ramp_fit_method="read_weights"` is for bright time series corrected with the charge-response step (see
+{doc}`charge-response`). It is not a noise-optimal fit. Reads differ in how well their *level* is known: a pixel near
+its limit is less well calibrated than the same pixel early in the ramp, and that error is the same in every
+integration, so it does not average down over a transit as noise does. The method gives each read the weight that
+minimises the expected error of the **transit depth**: calibration error, measured on training transits, plus noise.
+
+It also uses the **zero group**, the charge in the first read. A ramp fit discards it, because each reset leaves a
+different level behind. For a pixel that fills after two reads it holds most of the usable light.
+
+```python
+dataset.detector_calibration(
+    charge_response="prism_nrs1_sub512_charge_response.fits",
+    calibration_limit="prism_nrs1_calibration_limit.fits",
+    ramp_fit_method="read_weights",
+    ramp_fit_options={"errors": "prism_nrs1_sub512_read_errors.fits", "depth": 0.0213, "leverage": 3857.0},
+)
+dataset.fit_ramps()
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `errors` | required | Reference file of the reads' errors (`transitspectroscopy.core.read_weights.ReadErrors`) |
+| `depth` | required | Approximate transit depth of the target |
+| `leverage` | required | Sum over the integrations of (transit shape − its mean)², the shape 0 out of transit and 1 at its deepest. About `n_in*n_out/(n_in + n_out)` for `n_in` integrations in transit and `n_out` out of it |
+| `zero_ratio` | measured | Light in the zero group over that in one group difference |
+| `reset_window` | 220 | Integrations of the running mean of each row's reset level; 0 leaves the level in |
+| `gain`, `read_noise`, `override_gain`, `override_readnoise` | CRDS | For the errors of the rates only |
+
+- **One set of weights per exposure**, from its median ramp, so a pixel cannot change treatment during the transit.
+  Pixels next to a flagged one (2 rows, 1 column) share its weights, because the charge it lost is in them.
+- **A read lost in one integration** (a jump) is replaced by its value in the median ramp, relative to the reads that
+  remain, so the rate does not step.
+- **Reset level:** measured per row on columns without light, relative to the exposure's median ramp, smoothed over
+  `reset_window` integrations and taken off the zero group.
+- **Requirements:** the charge-response step in the same run, with its state fixed for the exposure (not
+  `per_segment`); the trace along the columns; one frame per group. `ts.jwst.stage1` does not support it.
+- **Products** carry `read_weights` in their names. The diagnostics hold the weights, the reset levels and the share
+  of each rate that was replaced.
+
 ## Applicability and uncertainty limits
 
 This implementation requires **NFRAMES=1, uniform group timing, and at least
