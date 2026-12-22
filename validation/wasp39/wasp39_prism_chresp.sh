@@ -10,6 +10,8 @@
 #              segment per call would do)
 #   chresprw   as chresp, with the rates from the zero group and the group differences, weighted by
 #              their errors on training transits (prism_multi/read_weight_reference.py writes the file)
+#   chresprwbg the same, under a name of its own: the run after two changes of 2026-12-22 (pedestal from
+#              the rows without starlight; a level per column fitted in the optimal extraction)
 #   reference  only the chunk whose trace and profile the others use (run first by the two above)
 # Default: state, chresp, chrespseg. Box and optimal spectra come from the same rates, with the
 # mode's default aperture: spec_<variant>_<box|opt>_seg00N_<first>.npz. Every chunk's rates

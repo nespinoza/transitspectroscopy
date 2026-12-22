@@ -190,3 +190,71 @@ def test_light_weights_stay_optimal_for_faint_light(scene):
 
     weights = light_variance(scene['profile'], Frames())
     np.testing.assert_allclose(weights, variance, rtol=1e-3)
+
+
+def test_fitted_background_keeps_the_depth(scene):
+    """A level that is even along the column dilutes the transit of a plain optimal extraction, more so for faint
+    columns. Fitted together with the flux, it does not, even if the profile was measured on top of it."""
+    depth, columns = 0.02, slice(5, NC - 5)
+    level = np.linspace(-5.0, 40.0, NC)
+    model = scene['profile']*scene['flux']
+    variance = model/20.0 + 4.0
+    seen = np.maximum(model + level, 0)                          # the profile holds the level too
+    rows = np.arange(NR)[:, None]
+    seen = np.where(np.abs(rows - scene['trace']) < RADIUS, seen, 0)
+    seen /= seen.sum(0)
+
+    def spectrum(image, profile, nsigma=10, **options):
+        return marsh_optimal(image, scene['trace'], RADIUS, 1.0, 1.0, nsigma, SPACING, profile, variance=variance, **options)
+
+    def error(profile, **options):
+        out, transit = (spectrum(image, profile, **options)[1] for image in (model + level, (1 - depth)*model + level))
+        return 1e6*np.abs(1 - transit/out - depth)[columns]
+    true = scene['profile']
+    assert error(true).max() > 50
+    assert error(true, fit_background=True).max() < 1e-3
+    # (without rejection: a level of 20 sigma in the profile is a misfit that the rejection sees)
+    assert error(seen, nsigma=0, fit_background=True).max() < 1e-3
+    result = spectrum(model + level, true, fit_background=True)
+    assert result.shape == (4, NC)
+    np.testing.assert_allclose(result[1, columns], scene['flux'][columns], rtol=1e-4)
+    np.testing.assert_allclose(result[3, columns], level[columns], atol=0.5)
+    # An outlier beyond the aperture does not move the level, nor do masked pixels:
+    image = model + level
+    image[1, 100], image[28, 200] = 1e5, -9999
+    np.testing.assert_allclose(spectrum(image, true, fit_background=True)[1, columns], result[1, columns], rtol=1e-5)
+    # The errors are those of the measured scatter:
+    rng = np.random.default_rng(5)
+    noisy = np.array([spectrum(model + level + rng.normal(size=model.shape)*np.sqrt(variance), true, fit_background=True)[1:3]
+                      for _ in range(200)])
+    ratio = noisy[:, 0].std(0)*np.sqrt(noisy[:, 1].mean(0))
+    assert 0.95 < np.median(ratio[columns]) < 1.05
+
+
+def test_fitted_background_needs_information(scene):
+    """With only two valid, equally bright pixels in a column, level and light are the same: no level is fitted"""
+    model = scene['profile']*scene['flux']
+    image = np.full(model.shape, -9999.0)
+    image[[14, 15]] = model[[14, 15]]
+    profile = scene['profile'].copy()
+    image[[14, 15], 50] = 100.0
+    profile[[14, 15], 50] = 0.5
+    result = marsh_optimal(image, scene['trace'], RADIUS, 1.0, 1.0, 0, SPACING, profile, variance=np.ones(model.shape),
+                           fit_background=True)
+    assert result[3, 50] == 0
+    np.testing.assert_allclose(result[1, 50], 200.0)
+
+
+def test_fit_background_is_refused_where_it_is_not_available(scene):
+    from transitspectroscopy.config import ExtractionConfig
+    from transitspectroscopy.instruments import get_mode
+    from transitspectroscopy.spectroscopy import getOptimalSpectrum
+    prism = get_mode('nirspec/prism')
+    assert prism.extraction_defaults['fit_background']
+    for options in ({'backend': 'c'}, {'profile_method': 'gp'}):
+        with pytest.raises(ValueError, match='fit_background'):
+            ExtractionConfig(optimal_extraction=True, fit_background=True, **options).validate(prism)
+    model = scene['profile']*scene['flux']
+    with pytest.raises(ValueError, match='fit_background'):
+        getOptimalSpectrum(model, scene['trace'], RADIUS, 1.0, 1.0, 10, SPACING, 3, P=scene['profile'],
+                           data_variance=model + 4.0, backend='c', fit_background=True)

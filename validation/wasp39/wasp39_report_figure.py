@@ -18,7 +18,7 @@ INSTRUMENTS = [('NIRISS_SOSS_Order2', 'SOSS order 2'), ('NIRISS_SOSS_Order1', 'S
                ('NIRSpec_G395H_NRS2', 'G395H NRS2')]
 RUNS = [('CRDS linearity and saturation, box', 'spectrum_crds_settling', '#c9501c'),
         ('charge response, box', 'spectrum_chresp_box_settling', None),
-        ('charge response + read weights, optimal', 'spectrum_chresprw_opt_settling', '#1f5fa8')]
+        ('charge response + read weights, optimal', 'spectrum_chresprwbg_opt_settling', '#1f5fa8')]
 
 
 def instrument(name):
@@ -58,7 +58,7 @@ ax[1].axhline(0, color='k', lw=0.7)
 ax[1].set(ylim=(-2200, 2600), xlim=(0.55, 5.35), xlabel='wavelength (µm)', ylabel='PRISM − instrument (ppm)')
 ax[1].legend(frameon=False, ncol=2, loc='upper left')
 ax[1].set_title('Difference from each of the other instruments', loc='left', fontsize=10)
-for name, lab, c in (('spectrum_chresprw_opt', 'line', '0.5'), ('spectrum_chresprw_opt_settling', 'line + settling', '#1f5fa8')):
+for name, lab, c in (('spectrum_chresprwbg_opt', 'line', '0.5'), ('spectrum_chresprwbg_opt_settling', 'line + settling', '#1f5fa8')):
     z = np.load(O + name + '.npz')
     r, t = z['white_residuals'], 24*(z['times'] - z['times'][0])
     n = len(r)//200

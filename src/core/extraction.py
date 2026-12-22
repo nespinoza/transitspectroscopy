@@ -225,6 +225,7 @@ def marsh_optimal(
     background=None,
     allow_missing=False,
     weight_variance=None,
+    fit_background=False,
 ):
     """Marsh (1989) optimal extraction with a given spatial profile.
 
@@ -233,12 +234,21 @@ def marsh_optimal(
     ``gain``. ``weight_variance`` replaces the variance in the pixel weights only (see
     `light_variance`): outliers and the error of the flux still follow ``variance``.
 
+    With ``fit_background`` each column is fitted by ``flux * profile + level``, the level being the
+    same in every row, inside and outside the aperture. The weights of the flux then sum to zero over
+    the column, so whatever is even along it (sky, 1/f noise, a pedestal) does not enter the flux. So
+    does not an even part of the starlight: light beyond the aperture counts as level. Columns that
+    cannot tell the level from the profile are extracted without it.
+
     Returns
     -------
     numpy.ndarray
         ``(3, column)`` rows: column index, flux and **inverse** variance; a fourth row
-        holds the extracted ``background`` if one is given.
+        holds the extracted ``background`` if one is given, or the fitted level per pixel with
+        ``fit_background`` (zero in the columns extracted without one).
     """
+    if fit_background and background is not None:
+        raise ValueError('background and fit_background are alternatives')
     data, centers, variance = geometry.validate_image(data, centers, variance)
     columns, low, high, inside, radius, _, _ = geometry.marsh_geometry(
         centers, data.shape[0], aperture, spacing, min_column, max_column
@@ -249,6 +259,14 @@ def marsh_optimal(
     good = inside & (a != geometry.MASKED)
     flux = np.where(good, a, 0.0).sum(axis=1)
     supplied = None if variance is None else variance[:, columns].T
+    if fit_background:
+        # What an even level of one per pixel looks like: less in the partly covered edge pixels.
+        even = geometry.scale_edge_pixels(np.ones_like(a), low, high, sentinel=False)
+        p = np.where(inside, p, 0.0)
+        good = a != geometry.MASKED
+        if supplied is not None:
+            good &= inside | (np.isfinite(supplied) & (supplied > 0))
+    level = np.zeros(len(columns))
     if weight_variance is not None:
         weight_variance = np.asarray(weight_variance, dtype=float)
         if weight_variance.shape != data.shape:
@@ -269,6 +287,15 @@ def marsh_optimal(
         weights = np.divide(
             p * inverse, denominator[:, None], out=np.zeros_like(p), where=supported[:, None]
         )
+        if fit_background:
+            cross, evenness = (p * even * inverse).sum(axis=1), (even**2 * inverse).sum(axis=1)
+            determinant = denominator * evenness - cross**2
+            solved = determinant > 1e-6 * denominator * evenness
+            scale = np.divide(1.0, determinant, out=np.zeros_like(determinant), where=solved)
+            joint = inverse * (p * evenness[:, None] - even * cross[:, None]) * scale[:, None]
+            weights = np.where(solved[:, None], joint, weights)
+            level_weights = inverse * (even * denominator[:, None] - p * cross[:, None])
+            level = (level_weights * scale[:, None] * np.where(good, a, 0.0)).sum(axis=1)
         flux = (weights * np.where(good, a, 0.0)).sum(axis=1)
         varflux = (weights**2 * np.where(good, v, 0.0)).sum(axis=1)
         if allow_missing:
@@ -277,7 +304,10 @@ def marsh_optimal(
         if nsigma == 0:
             break
         with np.errstate(invalid='ignore'):
-            score = np.abs(a - flux[:, None] * p) - nsigma * (
+            model = flux[:, None] * p
+            if fit_background:
+                model = model + level[:, None] * even
+            score = np.abs(a - model) - nsigma * (
                 np.sqrt(np.maximum(v, 0.0)) + np.sqrt(varflux)[:, None] * p
             )
         score[~good] = -np.inf
@@ -285,9 +315,11 @@ def marsh_optimal(
         if score.flat[worst] <= 0:
             break
         good.flat[worst] = False
-    output = np.zeros((3 if background is None else 4, data.shape[1]))
+    output = np.zeros((3 if background is None and not fit_background else 4, data.shape[1]))
     output[0] = np.arange(data.shape[1])
     output[1, columns], output[2, columns] = flux, 1.0 / varflux
+    if fit_background:
+        output[3, columns] = level
     if background is not None:
         b = geometry.scale_edge_pixels(
             np.asarray(background)[:, columns].T, low, high, sentinel=False

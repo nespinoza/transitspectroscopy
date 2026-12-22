@@ -34,7 +34,7 @@ def test_unknown_mode_lists_registered_modes():
 def test_mode_defaults_are_the_historical_values():
     prism = instruments.get_mode('nirspec/prism')
     assert prism.detector_steps['refpix'] == 'side_pedestal'
-    assert prism.detector_steps['refpix_parameters'] == dict(left_pixels=25, right_pixels=25)
+    assert prism.detector_steps['refpix_parameters'] == dict(left_pixels=25, right_pixels=25, trace_radius=10)
     assert prism.detector_steps['tso_jump'] == dict(window=200, nsigma=10)
     assert prism.tracing_for('NRS1')['nknots'] == 8
     g395h = instruments.get_mode('nirspec/g395h')
@@ -156,3 +156,20 @@ def test_post_jump_steps_and_stsci_jump_threshold():
     assert parameters() == dict(rejection_threshold=15)
     assert parameters(jump_threshold=8) == dict(rejection_threshold=8)
     assert parameters(rejection_threshold=6.) == dict(rejection_threshold=6.)
+
+
+def test_side_pedestal_ignores_starlight():
+    from transitspectroscopy.core.detector import subtract_side_pedestal
+
+    rng = np.random.default_rng(3)
+    groups = np.arange(5)[None, :, None, None]
+    light = 60*np.exp(-0.5*((np.arange(32) - 15)/2.5)**2)[:, None]*np.ones(512)
+    pedestal = rng.normal(0, 50, (20, 5, 1, 1))
+    data = rng.normal(0, 6, (20, 5, 32, 512)) + groups*light + pedestal
+    empty = lambda d: np.diff(np.median(d[:, :, :3], axis=(2, 3)), axis=1).mean()  # noqa: E731
+    assert abs(empty(subtract_side_pedestal(data.copy(), trace_radius=10))) < 0.1
+    assert empty(subtract_side_pedestal(data.copy())) < -0.5
+    # Too few rows away from the trace: all rows, as without trace_radius
+    small = data[:, :, 8:24]
+    np.testing.assert_array_equal(subtract_side_pedestal(small.copy(), trace_radius=10),
+                                  subtract_side_pedestal(small.copy()))

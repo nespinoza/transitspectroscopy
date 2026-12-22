@@ -11,7 +11,8 @@ choices `transitspectroscopy` makes for each mode.
 exposure, with these time-series-specific changes:
 
 - **PRISM:** the standard reference-pixel step is replaced by a pedestal estimated from the
-  leftmost and rightmost 25 columns of every group (`side_refpix_correction`).
+  leftmost and rightmost 25 columns of every group (`side_refpix_correction`), from the rows
+  more than 10 pixels from the trace only: the edge columns hold starlight.
 - **Jump detection:** by default, jumps are found with `tso_jumpstep`, which looks for
   outliers in the time series of each pixel's group differences across *all* integrations.
   Defaults are a 200-integration window for PRISM and 10 for the gratings, at 10 sigma.
@@ -73,6 +74,7 @@ Useful options:
 | `aperture_radius` | Box (or optimal) extraction half-width in pixels |
 | `single_trace_extraction` | Use the median trace for all integrations (default) or each integration's trace |
 | `optimal_extraction` | Marsh (1989) optimal extraction instead of a box; see {doc}`optimal-extraction` |
+| `fit_background` | Fit a level per column with the flux in optimal extraction (default for PRISM; a mixture of sky, 1/f noise and starlight for now, see {ref}`backgrounds-to-do`) |
 | `mask_dq` | Ignore pixels with non-zero DQ flags, except `JUMP_DET` alone |
 | `nthreads` | Parallelize tracing and extraction with Ray |
 | `outputfolder`, `suffix` | Where and under which name products are cached |

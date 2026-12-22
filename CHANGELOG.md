@@ -26,6 +26,9 @@ Detailed development notes for the work below are in `docs/dev-notes/`.
   calibration_limit=...)`, see `docs/guides/charge-response.md`), trained for NIRSpec PRISM SUB512.
 - Ramp fit with read weights calibrated on transits, which also uses the zero group
   (`ramp_fit_method='read_weights'`, see `docs/guides/ramp-fitting.md`).
+- `fit_background` in optimal extraction: a level per column and integration fitted together with the flux (default
+  for NIRSpec PRISM). It removes sky, 1/f noise and some starlight together; a study of the backgrounds is
+  to do, see `docs/guides/optimal-extraction.md`.
 - `ramps_err_available` in `ts.jwst.load`, flagging which integrations carry ramp errors.
 - Interactive ramp viewer (`ts.utils.inspect_ramps`, `ts.utils.RampViewer`, and
   `ts.jwst.load.inspect_ramps` for the ramps of any calibration stage; see
@@ -64,6 +67,9 @@ Detailed development notes for the work below are in `docs/dev-notes/`.
   (`fitting`, `parallel`, `download`, `test`).
 
 ### Changed
+- The PRISM pedestal (`side_refpix_correction`) comes from the edge pixels more than 10 rows from the trace
+  (`trace_radius`). The left edge columns hold starlight: with all rows, 0.4 DN too much was subtracted per group from
+  every pixel, which made WASP-39 b about 60 ppm too deep at 4.2-5.3 um.
 - Group-level 1/f correction with median group-difference templates
   (`group_difference_1f_correction`, `load.group_difference_1f`) is the default for NIRSpec
   and NIRISS/SOSS (`detector_calibration(group_difference_1f=True)`, `[calibration]

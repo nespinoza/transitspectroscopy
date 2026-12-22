@@ -93,6 +93,14 @@ Pixels masked by `mask_dq` (or NaN) are treated as unknown throughout:
   the weights are even, as in a sum; where read noise dominates, they are the optimal ones. Outlier
   rejection and errors still use the pixels' own variances. `weights='variance'` restores the usual
   weights; the C backend and GP profiles always use those unless told otherwise.
+- **Level per column.** A level that is left under the spectrum does not get fainter in transit, so it
+  dilutes the transit (or, if too much was subtracted, exaggerates it): the relative error of the depth is
+  the level in the aperture over the starlight in it. With `fit_background=True` (default for NIRSpec PRISM), each
+  column of each integration is fitted by `flux × profile + level`, with one level for all of its rows,
+  also those beyond the aperture. The weights of the flux then sum to zero along the column, so
+  whatever is even along it does not enter the flux. The fitted levels are returned in
+  `spectra['background']`. They hold more than the sky: see {ref}`the open point below <backgrounds-to-do>`.
+  Box extraction does not do this, nor do the C backend, GP profiles and shared profiles.
 
 `extraction_options` also takes `profile_integrations=N`, to fit the profile of only `N`
 integrations (evenly spaced; faster and lighter on memory for long series), and `profile=P`, a
@@ -104,3 +112,62 @@ profiles differ by their noise, and the flux would step between the parts. Spect
 For a profile trained once and reused across a whole time series as the trace moves, see
 {doc}`shared-profile`. A worked example comparing box, polynomial and GP extraction is in
 {doc}`../tutorials/optimal-extraction`.
+
+(backgrounds-to-do)=
+## To do: a study of the backgrounds
+
+```{important}
+The level that `fit_background` removes is **not a measurement of the sky**. It is most likely a mixture of
+starlight, 1/f noise and background, taken out together. This is a stopgap that works for WASP-39 b, not the
+final treatment.
+```
+
+What is mixed in the level of a column:
+
+| Part | Along the column | With wavelength | In time |
+|---|---|---|---|
+| Sky (zodiacal light, thermal) | even over the slit | smooth, grows to the red | constant |
+| 1/f noise | even | random from column to column | random, mean zero |
+| Wings of the PSF, scattered starlight | falls away from the trace | follows the star | **transits with the star** |
+| Pedestal of the detector | even | even | random, mean zero |
+
+Why it matters:
+
+- **Leaving the sky in** dilutes the transit by sky / starlight in the aperture. The larger the depth, the larger the
+  error in ppm, and for some targets the sky is a large part of the counts in the red. For targets that
+  need the highest precision, likely TRAPPIST-1, even a small sky matters.
+- **Taking starlight out** as if it were sky is an error too. If the wings transit like the star,
+  the depth survives, but the flux and the noise do not come out quite right. Where the wings do not
+  follow the star exactly, the depth moves.
+
+What the level looks like in WASP-39 b's PRISM data (one bright star, after the pedestal and 1/f steps): it follows the
+starlight, with a peak of 4 DN/s per pixel near 1.2 µm (0.04 % of the flux in the aperture) and
+nothing above 0.3 DN/s from 2 to 5.3 µm. No sky growing to the red is seen there, so this target cannot
+test how well a sky is removed; one with a faint star or a high background is needed.
+
+```{warning}
+**The 1/f step makes a constant sky transit.** Both `group_difference_1f` templates scale every
+pixel, sky included, by the white-light curve. In transit the scaled template holds too little sky, the difference
+looks like a 1/f level, and it is removed. In a simulation with a constant sky and a 2 % transit, the sky
+that comes out of the step drops by 2.0 %. Two consequences: after this step, time no longer tells sky from
+starlight; and a sky left in the spectrum pulls every depth towards the white-light depth, not towards zero. The
+edge-column pedestal also removes the part of the sky that the edge columns share.
+```
+
+The place to separate them is the optimal extraction itself: the model of a column should be the star's profile
+*with its wings*, plus a sky with a known shape. A proposal:
+
+0. First let the 1/f step keep the sky constant: a template per pixel of `scale(t) × star + sky`, with only the star
+   scaled. Step 2 does not work without this.
+1. Model the rates as `flux(t, λ) × profile(row, λ) + sky(λ) + noise(t, λ)`, with a profile that reaches to
+   the edges of the subarray.
+2. `sky(λ)` is constant in time and smooth in wavelength (a few-parameter curve, growing to the red). Constant in
+   time is what separates it from the wings: **in transit the wings get fainter and the sky does not**. Start from
+   the zodiacal and thermal model of the JWST background tool for the target and date, as a prior.
+3. `noise(t, λ)` has mean zero over the exposure, with the measured size of the 1/f noise as a prior, so
+   it cannot absorb either of the other two.
+4. Measure the profile together with the sky. At present the level is also in the measured profile. That does not
+   change the depth of a joint fit, but it does feed the outlier rejection where the level is many
+   times the noise of a pixel.
+5. Test on targets with little and much sky, on dedicated background exposures where there are any, and by putting a
+   known sky into real data and recovering the depth.

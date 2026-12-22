@@ -62,7 +62,7 @@ NIRSPEC_PRISM = register(
         detectors=('nrs1',),
         detector_steps=dict(
             refpix='side_pedestal',
-            refpix_parameters=dict(left_pixels=25, right_pixels=25),
+            refpix_parameters=dict(left_pixels=25, right_pixels=25, trace_radius=10),
             steps=_NIR_STEPS,
             post_linearity_steps=_NIR_POST_LINEARITY,
             tso_jump=dict(window=200, nsigma=10),
@@ -82,6 +82,7 @@ NIRSPEC_PRISM = register(
             onef_outer_radius=15,
             group_1f_inner_radius=8,
             group_1f_outer_radius=None,
+            fit_background=True,
             background_subtraction=False,
             background_inner_radius=14,
             background_outer_radius=None,

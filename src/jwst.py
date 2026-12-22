@@ -1837,14 +1837,15 @@ def get_dataname(filename):
 
     return '_'.join( filename.split('/')[-1].split('_')[:-1] )
 
-def side_refpix_correction(ramp, left_pixels = 25, right_pixels = 25):
+def side_refpix_correction(ramp, left_pixels = 25, right_pixels = 25, trace_radius = None):
     """
     Given a ramp, this function will use on every group and integration `left_pixels` to the left of the array and `right_pixels` to the 
     right to calculate a background (detector or physical) and remove it from each group via the median. Useful for NIRSpec/PRISM.
+    With `trace_radius`, only rows farther than that many pixels from the trace are used (the edge columns hold starlight).
     The algorithm is `transitspectroscopy.core.detector.subtract_side_pedestal`.
     """
 
-    subtract_side_pedestal(ramp.data, left_pixels, right_pixels)
+    subtract_side_pedestal(ramp.data, left_pixels, right_pixels, trace_radius)
 
     ramp.meta.cal_step.refpix = 'COMPLETE'
     return ramp
@@ -3241,6 +3242,8 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
         weights: 'light' (default for polynomial profiles without the C backend) weights the pixels by a
         variance that depends on their light only, so that charge moved between pixels by saturation is
         conserved; 'variance' by their own variances; an array fixes that variance (spectra['weight_variance']).
+        fit_background: fit a level per column and integration with the flux (default: the mode's, on for
+        NIRSpec PRISM), saved in spectra['background'].
         Explicit extraction settings get distinct spectrum cache filenames.
     shared_profile : None, 'train', or SharedProfile
         Opt-in native-pixel extraction with one intrinsic profile evaluated at
@@ -3936,6 +3939,17 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
 
                     raise ValueError('weights must have shape (rows, extracted columns) = {0:}'.format(P.shape))
 
+            # Fit a level per column together with the flux?
+            fit_background = extraction_options.get('fit_background', None)
+            if fit_background is None:
+
+                fit_background = (defaults.get('fit_background', False) and profile_method == 'polynomial'
+                                  and extraction_backend != 'c')
+
+            if fit_background:
+
+                fitted_background = np.zeros(spectra.shape)
+
             # Now use this to extract the spectra:
             if nthreads is None:
 
@@ -3957,11 +3971,15 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
                                                   spectra_oe_nsigma, spectra_oe_polynomial_spacing, spectra_oe_polynomial_order,
                                                   data_variance=optimal_variance,
                                                   backend=extraction_backend, profile_method=profile_method,
-                                                  P = P, weight_variance = weight_variance
+                                                  P = P, weight_variance = weight_variance,
+                                                  fit_background = fit_background
                                                  )
 
                     spectra[i, :] = deepcopy(opt_spec[1, :])
                     spectra_err[i, :] = np.sqrt( 1. / opt_spec[2, :] )
+                    if fit_background:
+
+                        fitted_background[i, :] = opt_spec[3, :]
 
             else:
 
@@ -3992,7 +4010,8 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
                                                          spectra_oe_nsigma, spectra_oe_polynomial_spacing, spectra_oe_polynomial_order,
                                                          data_variance=optimal_variance,
                                                          backend=extraction_backend, profile_method=profile_method,
-                                                         P = P, weight_variance = weight_variance
+                                                         P = P, weight_variance = weight_variance,
+                                                         fit_background = fit_background
                                                         )
                                       )
 
@@ -4003,6 +4022,9 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
                 for i in range(tso.shape[0]):
 
                     spectra[i, :], spectra_err[i, :] = OS_results[i][1,:], np.sqrt( 1. / OS_results[i][2,:] )
+                    if fit_background:
+
+                        fitted_background[i, :] = OS_results[i][3, :]
 
         else:
     
@@ -4037,6 +4059,8 @@ def stage2(input_dictionary, nthreads = None, zero_nans = True, scale_1f = True,
             output_dictionary['spectra']['P'] = P
             if shared_profile is None and weight_variance is not None:
                 output_dictionary['spectra']['weight_variance'] = weight_variance
+            if shared_profile is None and fit_background:
+                output_dictionary['spectra']['background'] = fitted_background
             if shared_profile is not None:
                 output_dictionary['spectra']['shared_profile'] = shared_model
             if custom_extraction:

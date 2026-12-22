@@ -100,7 +100,7 @@ variances: near saturated pixels that made the depths up to 230 ppm too deep (se
 The full exposure, with the package calling each `calwebb_detector1` step
 (`validation/wasp39/wasp39_prism_chresp.sh`), matches SOSS order 1 to about 175 ppm rms, against
 696 ppm with the CRDS linearity and saturation files. With the rates from [read weights](ramp-fitting.md) the rms is
-about 140 ppm.
+about 134 ppm.
 
 Both runs first came out about 100 ppm deeper than the research pipeline (version 4). Most of that was the
 light-curve fit, not the detector steps. The flux settles by a few hundred ppm over the first hours of the exposure; a
@@ -111,11 +111,21 @@ Version 4 fits a line plus a slow exponential. With the same baseline here (`was
 |---|---|---|---|
 | optimal, JWST ramp fit | 21335 ± 14 | 21265 ± 12 | 21224 ± 16 |
 | optimal, read weights | 21346 ± 15 | 21240 ± 12 | 21198 ± 15 |
+| the same, with the pedestal and level of 2026-12-22 | 21341 ± 15 | 21239 ± 12 | 21197 ± 15 |
 
-The optimal, read-weighted spectrum then agrees with version 4 to within about 40 ppm in every band from 0.6 to 4.2 µm.
+The optimal, read-weighted spectrum then agrees with version 4's plain sum to within about 40 ppm in every band from
+0.6 to 2.7 µm, and about 70 ppm from 2.7 to 4.2 µm.
+
 The settling term fits best of the three, but the parabola is 40 ppm shallower, so the baseline alone leaves
 an uncertainty of about that size on the absolute depth. Numbers and figure:
 `validation/wasp39/wasp39_baseline_compare.py`.
+
+Beyond 4.2 µm the package was at first deeper than version 4. Compared like for like (both optimal, one light curve
+from 4.2 to 5.3 µm, the same limb darkening) the difference was +85 ± 21 ppm. The edge-column pedestal held starlight
+and took about 0.4 DN per group too much from every pixel, which counts where the star is faint. With the pedestal
+measured away from the trace (`trace_radius`) and a level per column fitted together with the flux
+(`fit_background`), it is +16 ± 17 ppm, and the scatter against G395H NRS2 falls from 273 to 189 ppm. That level is a
+mixture of starlight, 1/f noise and sky: see {ref}`the study still to do <backgrounds-to-do>`.
 
 ## Pending tests
 

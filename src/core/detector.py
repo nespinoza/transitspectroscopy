@@ -16,20 +16,37 @@ from scipy.sparse.linalg import lsmr
 from .timeseries import outlier_detector
 
 
-def subtract_side_pedestal(data, left_pixels=25, right_pixels=25):
+def subtract_side_pedestal(data, left_pixels=25, right_pixels=25, trace_radius=None):
     """Subtract, in place, a pedestal estimated from the detector edge columns.
 
     For every integration and group of ``data`` (``(integration, group, row, column)``),
     the median of the leftmost ``left_pixels`` and rightmost ``right_pixels`` columns is
     removed from the whole group. Useful for NIRSpec/PRISM, whose reference pixels do
     not track the pedestal well.
+
+    With ``trace_radius``, only the rows farther than that many pixels from the brightest
+    row (of the median last-minus-first group) enter the median. The edge columns hold
+    starlight, which grows from group to group: with all rows, it raises the median and
+    leaves every pixel with a negative rate (-0.4 DN per group in WASP-39 b's PRISM
+    data). All rows are used if fewer than four are that far (16-row subarrays).
     """
+    rows = np.arange(data.shape[2])
+    if trace_radius is not None and data.shape[1] > 1:
+        # A sample of the integrations is enough to find the trace:
+        sample = data[::max(1, data.shape[0]//50)]
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', RuntimeWarning)
+            light = np.nansum(np.nanmedian(sample[:, -1] - sample[:, 0], axis=0), axis=1)
+        far = np.abs(rows - np.argmax(light)) > trace_radius
+        if far.sum() >= 4:
+            rows = rows[far]
+
     for integration in range(data.shape[0]):
         for group in range(data.shape[1]):
             background = np.hstack(
                 (
-                    data[integration, group, :, :left_pixels],
-                    data[integration, group, :, -right_pixels:],
+                    data[integration, group, rows, :left_pixels],
+                    data[integration, group, rows, -right_pixels:],
                 )
             )
 

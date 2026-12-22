@@ -279,7 +279,7 @@ def test_stage2_schema_filenames_and_cache(tmp_path, monkeypatch, zero_nans, pro
     assert set(result['traces']) == {'times','x','y','ycorrected','ysmoothed'}
     keys = {'times','original','original_err','corrected','corrected_err','wavelength_map','wavelengths'}
     if profile_method is not None:
-        keys |= {'P','Ps','extraction_settings'} | ({'weight_variance'} if profile_method == 'polynomial' else set())
+        keys |= {'P','Ps','extraction_settings'} | ({'weight_variance','background'} if profile_method == 'polynomial' else set())
     assert set(result['spectra']) == keys
     assert result['spectra']['original'].shape == (3,441)
     assert np.all(np.isfinite(result['tso_err']))
@@ -333,6 +333,9 @@ def test_stage2_optimal_with_flagged_core_pixels(tmp_path, monkeypatch):
     results = {name: extract(name, flags, {'profile_integrations': 3})
                for name, flags in (('flagged', dq), ('clean', np.zeros_like(dq)))}
     assert results['flagged']['spectra']['Ps'].shape[0] == 3
+    # PRISM fits a level per column by default; there is none here:
+    level = results['flagged']['spectra']['background']
+    assert level.shape == results['flagged']['spectra']['original'].shape and np.abs(np.median(level, axis=0)).max() < 1.0
     y = {k: np.median(r['traces']['ysmoothed'], axis=0) for k, r in results.items()}
     assert np.abs(y['flagged'] - y['clean']).max() < 0.1
     columns = results['flagged']['traces']['x'].astype(int)
@@ -346,4 +349,5 @@ def test_stage2_optimal_with_flagged_core_pixels(tmp_path, monkeypatch):
     np.testing.assert_allclose(fixed['spectra']['original'], results['flagged']['spectra']['original'], rtol=1e-10)
     with pytest.raises(ValueError, match='profile must have shape'):
         extract('flagged', dq, {'profile': np.ones((32, 5))})
+    assert 'background' not in extract('flagged', dq, {'profile_integrations': 3, 'fit_background': False})['spectra']
     assert 'weight_variance' not in extract('flagged', dq, {'profile_integrations': 3, 'weights': 'variance'})['spectra']

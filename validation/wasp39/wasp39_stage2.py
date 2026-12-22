@@ -95,6 +95,7 @@ if options.get('optimal_extraction') and weights and not Path(weights).exists():
 np.savez(out, times=times, wavelengths=spectra['wavelengths'], spectra=np.asarray(spectra['corrected'], np.float32),
          spectra_err=np.asarray(spectra['corrected_err'], np.float32), original=np.asarray(spectra['original'], np.float32),
          x=np.asarray(outputs['traces']['x']),
+         **({'background': np.asarray(spectra['background'], np.float32)} if 'background' in spectra else {}),
          trace=np.nanmedian(outputs['traces']['ysmoothed'], axis=0))
 for r in rates:
     r.close()

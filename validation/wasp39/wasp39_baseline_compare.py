@@ -1,8 +1,9 @@
 """WASP-39 b PRISM: how much of the depth offset from version 4 and the other instruments is the baseline of the
 light-curve fit. The same spectra (JWST ramp fit or read weights; box or optimal) are fitted with a line, a line plus a
 slow exponential settling (version 4's choice) or a parabola (wasp39_spectrum.py --baseline).
-  python wasp39/wasp39_baseline_compare.py [fit]   (from validation/; fit: make the fits first; the linear ones are
+  python wasp39/wasp39_baseline_compare.py [fit]   (from validation/; fit: make the missing fits first; the linear ones are
   those of wasp39_optimal_compare.py and wasp39_readweights_compare.py, with the same six integrations left out)
+chresprwbg: read weights, pedestal from the rows without starlight, and (optimal) a level per column fitted with the flux.
 Output: runs/wasp39/prism_chresp/baseline_compare.png, .txt
 """
 import csv
@@ -51,9 +52,11 @@ def average(x, e):
 
 
 if 'fit' in sys.argv[1:]:
-    for v in ('chresp_box', 'chresprw_box', 'chresp_opt', 'chresprw_opt'):
-        edges = ','.join(f'{e:.8f}' for e in np.load(path(v, 'linear'))['edges'])
-        for kind in ('settling', 'quadratic'):
+    for v in ('chresp_box', 'chresprw_box', 'chresp_opt', 'chresprw_opt', 'chresprwbg_box', 'chresprwbg_opt'):
+        edges = ','.join(f'{e:.8f}' for e in np.load(path(v.replace('bg', ''), 'linear'))['edges'])
+        for kind in ('linear', 'settling', 'quadratic'):
+            if glob.glob(path(v, kind)):
+                continue
             subprocess.run([sys.executable, 'wasp39/wasp39_spectrum.py', 'prism', path(v, kind),
                             *sorted(glob.glob(f'{O}spec_{v}_seg00?_?????.npz')), '--edges', edges, '--skip', '1000',
                             '--drop', MOVED, '--baseline', kind], check=True)
@@ -64,7 +67,8 @@ d4 = d4*(1e6 if np.nanmedian(d4[:, 0]) < 1 else 1)
 other = {n: instrument(n) for n, _, _ in INSTRUMENTS}
 runs = {}
 for v, lab in (('chresp_box', 'box, JWST ramp fit'), ('chresprw_box', 'box, read weights'),
-               ('chresp_opt', 'optimal, JWST ramp fit'), ('chresprw_opt', 'optimal, read weights')):
+               ('chresp_opt', 'optimal, JWST ramp fit'), ('chresprw_opt', 'optimal, read weights'),
+               ('chresprwbg_box', 'box, new pedestal'), ('chresprwbg_opt', 'opt., pedestal + level')):
     for kind, klab, _ in KINDS:
         try:
             z = np.load(path(v, kind))
@@ -78,15 +82,15 @@ for v, lab in (('chresp_box', 'box, JWST ramp fit'), ('chresprw_box', 'box, read
             f'{1e6*z["white"][4]:.0f} ppm per integration, {binned:.0f} in bins of 100 (white noise '
             f'{1e5*z["white"][4]:.0f}); n ln(rms^2) {n*np.log(np.var(r)):.0f}')
 runs[('version 4', '')] = w4, d4[:, 0], 0.5*(d4[:, 1] + d4[:, 2])
-log('\nminus version 4 (ppm, weighted mean per band)\n' + ' '*24 + ''.join(f'{a:.1f}-{b:.1f}'.rjust(9) for a, b in BANDS))
+log('\nminus version 4 (ppm, weighted mean per band)\n' + ' '*25 + ''.join(f'{a:.1f}-{b:.1f}'.rjust(9) for a, b in BANDS))
 for (v, kind), (w, d, e) in runs.items():
     if kind:
-        log(f'{v:13s}{kind:11s}' + ''.join(f'{average((d - np.interp(w, w4, d4[:, 0]))[(w > a) & (w < b)], e[(w > a) & (w < b)])[0]:+9.0f}'
+        log(f'{v:15s}{kind:10s}' + ''.join(f'{average((d - np.interp(w, w4, d4[:, 0]))[(w > a) & (w < b)], e[(w > a) & (w < b)])[0]:+9.0f}'
                                            for a, b in BANDS))
 log('\noffset from each instrument (ppm; rms about it; chi2/n about it)')
-log(' '*24 + ''.join(lab.rjust(22) for _, lab, _ in INSTRUMENTS))
+log(' '*25 + ''.join(lab.rjust(22) for _, lab, _ in INSTRUMENTS))
 for (v, kind), (w, d, e) in runs.items():
-    s = f'{v:13s}{kind:11s}'
+    s = f'{v:15s}{kind:10s}'
     for n, _, _ in INSTRUMENTS:
         ow, od, oe, lo, hi = other[n]
         j = (w > lo) & (w < hi)
@@ -97,7 +101,7 @@ for (v, kind), (w, d, e) in runs.items():
 plt.rcParams.update({'font.size': 9, 'axes.spines.top': False, 'axes.spines.right': False})
 fig, ax = plt.subplots(3, 1, figsize=(10, 11), gridspec_kw=dict(hspace=0.35))
 for kind, klab, c in KINDS:
-    z = np.load(path('chresprw_box', kind))
+    z = np.load(path('chresprwbg_box', kind))
     r, t = z['white_residuals'], 24*(z['times'] - z['times'][0])
     nb = len(r)//200
     ax[0].plot(t[:200*nb].reshape(nb, 200).mean(1), 1e6*r[:200*nb].reshape(nb, 200).mean(1), lw=1.3, color=c, label=klab)
@@ -106,7 +110,7 @@ ax[0].set_xlabel('time since the first fitted integration (hours)')
 ax[0].set_ylabel('data − model (ppm)')
 ax[0].set_title('White-light residuals in bins of 200 integrations (box, read weights)', loc='left', fontsize=10)
 ax[0].legend(frameon=False)
-for a, v, title in ((ax[1], 'chresprw_opt', 'Optimal, read weights, minus version 4'), (ax[2], 'chresprw_opt', None)):
+for a, v, title in ((ax[1], 'chresprwbg_opt', 'Optimal, read weights, minus version 4'), (ax[2], 'chresprwbg_opt', None)):
     for kind, klab, c in KINDS:
         w, d, e = runs[(v, kind)]
         if a is ax[1]:

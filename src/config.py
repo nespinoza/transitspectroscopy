@@ -41,6 +41,7 @@ _EXTRACTION_OPTION_KEYS = (
     'profile_integrations',
     'profile',
     'weights',
+    'fit_background',
 )
 
 
@@ -88,6 +89,10 @@ class ExtractionConfig:
         the ramp, their own variances weight core and wings differently for the same light, which
         undoes the conservation of charge that moved between them and biases transit depths. An array ``(row, extracted column)`` fixes that variance, e.g. to the
         ``spectra['weight_variance']`` of one part of an exposure.
+    fit_background : bool or None
+        Fit a level per column and integration together with the flux in optimal extraction, from
+        all the rows (saved as ``spectra['background']``). ``None`` uses the mode's default (on for
+        NIRSpec PRISM) for polynomial profiles without the C backend.
     shared_profile : None, 'train' or SharedProfile
         Use one intrinsic profile for all integrations (see ``fit_shared_profile``).
     shared_profile_options : dict or None
@@ -115,6 +120,7 @@ class ExtractionConfig:
     profile_integrations: int = None
     profile: object = None
     weights: object = None
+    fit_background: bool = None
     shared_profile: object = None
     shared_profile_options: dict = None
     soss: dict = None
@@ -195,6 +201,11 @@ class ExtractionConfig:
             raise ValueError("weights must be 'variance', 'light' or an array of variances")
         if self.backend == 'c' and not (self.weights is None or isinstance(self.weights, str) and self.weights == 'variance'):
             raise ValueError('the C backend only weights pixels by their own variances')
+        if self.fit_background and (
+            self.backend == 'c' or self.profile_method == 'gp' or self.shared_profile is not None
+            or handler == 'soss'
+        ):
+            raise ValueError('fit_background needs a polynomial profile and the Python backend')
         if self.profile is not None and self.shared_profile is not None:
             raise ValueError('profile and shared_profile are alternatives')
         extraction_options = self.extraction_options()
