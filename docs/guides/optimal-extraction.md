@@ -169,5 +169,25 @@ The place to separate them is the optimal extraction itself: the model of a colu
 4. Measure the profile together with the sky. At present the level is also in the measured profile. That does not
    change the depth of a joint fit, but it does feed the outlier rejection where the level is many
    times the noise of a pixel.
-5. Test on targets with little and much sky, on dedicated background exposures where there are any, and by putting a
-   known sky into real data and recovering the depth.
+5. Test on targets with little and much sky, and by putting a known sky into real data and recovering the depth.
+
+**Data to start from: the background calibration programs.** CAL 4464 (PI Manjavacas) and CAL 6635 (PI Nikolov), both
+titled "BOTS background characterization", observed blank sky through S1600A1, the slit of the time series, with PRISM
+and G395H. With no star in the slit they show the sky alone, which should come before any modelling:
+
+| Program | Target name | Date | PRISM/CLEAR exposure |
+|---|---|---|---|
+| 4464, obs 2 | LAT90 | 2024-03-27 | NRSRAPID, 50 groups, 4 integrations |
+| 4464, obs 1 | ECLIPTIC-RA00 | 2024-07-07 | the same |
+| 6635, obs 2 | LAT90 | 2024-08-18 | the same |
+| 6635, obs 1 | ECLIPTIC-RA00 | 2024-11-24 | the same |
+
+(From the MAST headers; the data have not been analysed here yet.) Questions for them:
+
+- The shape of `sky(λ)` in PRISM, and whether one curve times an amplitude describes all four visits.
+- How even the sky is over the rows of the slit, where the slit ends, and so which rows measure the sky.
+- How well the JWST background tool predicts each visit.
+- What our pedestal and 1/f steps do to a sky with no star.
+
+They use the ALLSLITS subarray, not SUB512: the 1/f noise and the reference pixels differ, so the sky carries over to
+the time series, but the noise does not.
