@@ -40,7 +40,14 @@ optimal_methods=('polynomial',))`. SOSS-specific options (e.g. `background_refer
    `detector_calibration(group_difference_1f=False)`. On PID 1541 (four segments) it gives
    a lower white-light scatter than group 1/f before linearity, and removes the
    integration-60 column offset. Stage 2 does not remove 1/f noise from these rates again
-   (`scale_1f` only applies to rates without the group-level correction). The levels can also
+   (`scale_1f` only applies to rates without the group-level correction). The background is
+   held constant in time while the levels are measured; only the starlight is scaled by the white light.
+   **Until 2026-12-22 it was scaled with the star, and the depths came out too deep by
+   depth × background / starlight in the aperture.** In simulations built on the real rate images
+   (`validation/soss_sky_1f.py`) this is +15 ppm (blue) to +360 ppm (red) in order 1 of HAT-P-14 b, and +400 to
+   +7100 ppm for the fainter WASP-39 b; order 2 is hit too. Reductions with `load` and then `stage2` between 2026-10-18
+   and 2026-12-22 have this error and should be run again. `soss.extract_soss` called directly removes a level per
+   column again, which leaves 30 ppm or less in order 1 and up to about 100 ppm in order 2 of WASP-39 b. The levels can also
    be measured on the group differences, as for NIRSpec (`domain='differences'`). As for
    NIRSpec, the correction is applied before the linearity correction.
 1. **Background:** the JWST background subtraction step (`BackgroundStep`, with the CRDS SOSS

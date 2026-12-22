@@ -1980,11 +1980,17 @@ def group_1f_settings(mode, aperture_radius = None, inner_radius = None, outer_r
     ``scale_pixels``        ``'aperture'``               ``'aperture'`` (order 1)
     ``scale_normalization`` ``'median_rate'``            ``'median_rate'``
     ``scale_window_time``   ``scale_window_time`` (300)  ``scale_window_time`` (300)
+    ``constant_sky``        False                        True
     ======================= ============================ =============================
 
     The SOSS radii are those of the box of half-width ``aperture_radius`` (15 pixels) and of
     the source mask of `transitspectroscopy.soss.onef_pixels` (12 pixels more), in pixel
-    centers. The NIRSpec radii are the smallest that keep 99.9% of a chromatic transit signal
+    centers. ``constant_sky`` keeps the background of the rates constant in time while the starlight
+    is scaled by the white-light factors. SOSS has no slit, so its 1/f pixels see the sky. The
+    NIRSpec slit (1.6 arcsec) is imaged on 15 rows, and its 1/f pixels are (almost) all outside
+    them: in blank-sky PRISM exposures (CAL 4464 and 6635) they hold less than 1.5% of the sky of
+    the rows of the slit. What the background of NIRSpec's rates measures out there is starlight,
+    which does follow the light curve. The NIRSpec radii are the smallest that keep 99.9% of a chromatic transit signal
     injected into the ramps (PID 1118 obs 5 NRS2, PID 3969 obs 1): 1/f pixels nearer the
     trace hold starlight, and a chromatic signal there is removed as 1/f; beyond them the
     white-light rms is flat (G395H) or rises slowly (PRISM, aperture 10). The SOSS 1/f pixels
@@ -2028,7 +2034,7 @@ def group_1f_settings(mode, aperture_radius = None, inner_radius = None, outer_r
                     inner_radius = aperture_radius + 12.5, outer_radius = None,
                     trace_reference = 'center', extend_traces = False, edge_columns = 4,
                     scale_pixels = 'aperture', scale_normalization = 'median_rate',
-                    scale_window_time = scale_window_time)
+                    scale_window_time = scale_window_time, constant_sky = True)
 
     if mode.stage2 != 'spectral':
 
@@ -2042,7 +2048,21 @@ def group_1f_settings(mode, aperture_radius = None, inner_radius = None, outer_r
                                else outer_radius,
                 trace_reference = 'center', extend_traces = True, edge_columns = 0,
                 scale_pixels = 'aperture', scale_normalization = 'median_rate',
-                scale_window_time = scale_window_time)
+                scale_window_time = scale_window_time, constant_sky = False)
+
+def _group_times(ramp):
+    """Mean time since the reset, in seconds, of the frames averaged in each group of a ramp."""
+
+    exposure, ngroups = ramp.meta.exposure, ramp.data.shape[1]
+    group_time = getattr(exposure, 'group_time', None)
+    frame_time = getattr(exposure, 'frame_time', None)
+    if group_time is None or frame_time is None:
+
+        # As many equal groups as in the integration time:
+        return exposure.integration_time / ngroups * (np.arange(ngroups) + 1.)
+
+    return group_time * np.arange(ngroups) + frame_time * (
+        (getattr(exposure, 'nframes', None) or 1) + 1) / 2.
 
 def group_difference_1f_from_traces(ramps, rateints, traces, median, background, settings,
                                     domain = 'groups', template = 'median'):
@@ -2073,7 +2093,9 @@ def group_difference_1f_from_traces(ramps, rateints, traces, median, background,
        'groups'``) or `transitspectroscopy.core.detector.difference_1f` (``'differences'``):
        per group, the template is the median over all integrations of every pixel divided by
        the white-light factor; the template times the factor is subtracted from every
-       integration, and the median of each column's background pixels removed.
+       integration, and the median of each column's background pixels removed. With
+       ``constant_sky``, ``background`` times the time of each group since the reset is a
+       sky that is the same in all integrations, and is not in the template.
 
     Parameters
     ----------
@@ -2095,8 +2117,8 @@ def group_difference_1f_from_traces(ramps, rateints, traces, median, background,
 
     settings : dict
         ``aperture_radius``, ``inner_radius``, ``outer_radius``, ``trace_reference``,
-        ``extend_traces``, ``edge_columns``, ``scale_pixels``, ``scale_normalization`` and
-        ``scale_window_time`` (see above and `group_1f_settings`).
+        ``extend_traces``, ``edge_columns``, ``scale_pixels``, ``scale_normalization``,
+        ``scale_window_time`` and ``constant_sky`` (see above and `group_1f_settings`).
 
     domain : str
         ``'groups'`` (default) or ``'differences'``.
@@ -2222,15 +2244,22 @@ def group_difference_1f_from_traces(ramps, rateints, traces, median, background,
     # 4. Correction:
     valid, template_valid = ramp_1f_validity(ramps)
     data = [ramp.data for ramp in ramps]
+    sky = None
+    if settings['constant_sky']:
+
+        times = _group_times(ramps[0])
+        sky = times[:, None, None] * np.where(np.isfinite(background), background, 0.)[None]
+
     if domain == 'differences':
 
         diagnostics = difference_1f(data, valid, background_pixels, scale,
-                                    jumps = ramp_jumps(ramps))
+                                    jumps = ramp_jumps(ramps), sky = sky)
 
     else:
 
         diagnostics = group_difference_1f(data, valid, background_pixels, scale, aperture,
-                                          template_valid = template_valid, template = template)
+                                          template_valid = template_valid, template = template,
+                                          sky = sky)
     for ramp, corrected in zip(ramps, data):
 
         ramp.data = corrected

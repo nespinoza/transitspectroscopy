@@ -126,7 +126,7 @@ What is mixed in the level of a column:
 
 | Part | Along the column | With wavelength | In time |
 |---|---|---|---|
-| Sky (zodiacal light, thermal) | even over the slit | smooth, grows to the red | constant |
+| Sky (zodiacal light, thermal) | a box: even over the ~15 rows of the slit, dark outside | smooth, grows to the red | constant |
 | 1/f noise | even | random from column to column | random, mean zero |
 | Wings of the PSF, scattered starlight | falls away from the trace | follows the star | **transits with the star** |
 | Pedestal of the detector | even | even | random, mean zero |
@@ -145,24 +145,25 @@ starlight, with a peak of 4 DN/s per pixel near 1.2 µm (0.04 % of the flux in t
 nothing above 0.3 DN/s from 2 to 5.3 µm. No sky growing to the red is seen there, so this target cannot
 test how well a sky is removed; one with a faint star or a high background is needed.
 
-```{warning}
-**The 1/f step makes a constant sky transit.** Both `group_difference_1f` templates scale every
-pixel, sky included, by the white-light curve. In transit the scaled template holds too little sky, the difference
-looks like a 1/f level, and it is removed. In a simulation with a constant sky and a 2 % transit, the sky
-that comes out of the step drops by 2.0 %. Two consequences: after this step, time no longer tells sky from
-starlight; and a sky left in the spectrum pulls every depth towards the white-light depth, not towards zero. The
-edge-column pedestal also removes the part of the sky that the edge columns share.
-```
+**Does the 1/f step make a constant sky transit?** Its templates scale every pixel by the white-light curve. A constant
+sky in the pixels that measure the 1/f level is then taken for a level that changes in transit, and after the correction
+the sky in the ramps follows the white light. Whether this happens depends on where the sky falls:
+
+- **NIRSpec: no.** The slit lets the sky through over about 15 rows (8 to 22 of SUB512), and the 1/f
+  pixels lie outside it, with less than 1.5 % of the slit's sky (measured for PRISM on the blank-sky visits below; for the
+  gratings, whose 1/f pixels start 6 rows from the trace, it is expected from the same slit but not measured).
+- **NIRISS/SOSS: yes, until 2026-12-22.** There is no slit and the sky is everywhere. The step now
+  holds the fitted background constant; see {doc}`soss`.
 
 The place to separate them is the optimal extraction itself: the model of a column should be the star's profile
 *with its wings*, plus a sky with a known shape. A proposal:
 
-0. First let the 1/f step keep the sky constant: a template per pixel of `scale(t) × star + sky`, with only the star
-   scaled. Step 2 does not work without this.
-1. Model the rates as `flux(t, λ) × profile(row, λ) + sky(λ) + noise(t, λ)`, with a profile that reaches to
-   the edges of the subarray.
-2. `sky(λ)` is constant in time and smooth in wavelength (a few-parameter curve, growing to the red). Constant in
-   time is what separates it from the wings: **in transit the wings get fainter and the sky does not**. Start from
+1. Model the rates as `flux(t, λ) × profile(row, λ) + sky(λ) × slit(row) + noise(t, λ)`, with a profile that reaches to
+   the edges of the subarray and `slit(row)` measured on blank sky.
+2. `sky(λ)` is constant in time and smooth in wavelength . Two things separate it from
+   the rest: **in transit the wings get fainter and the sky does not**, and **the sky stops at the ends of the slit while
+   1/f noise and pedestal do not**. The present fit uses a level that is even over the whole aperture (10 rows each side),
+   which is wrong in the outer rows. Start from
    the zodiacal and thermal model of the JWST background tool for the target and date, as a prior.
 3. `noise(t, λ)` has mean zero over the exposure, with the measured size of the 1/f noise as a prior, so
    it cannot absorb either of the other two.
@@ -173,21 +174,35 @@ The place to separate them is the optimal extraction itself: the model of a colu
 
 **Data to start from: the background calibration programs.** CAL 4464 (PI Manjavacas) and CAL 6635 (PI Nikolov), both
 titled "BOTS background characterization", observed blank sky through S1600A1, the slit of the time series, with PRISM
-and G395H. With no star in the slit they show the sky alone, which should come before any modelling:
+and G395H. With no star in the slit they show the sky alone:
 
 | Program | Target name | Date | PRISM/CLEAR exposure |
 |---|---|---|---|
 | 4464, obs 2 | LAT90 | 2024-03-27 | NRSRAPID, 50 groups, 4 integrations |
 | 4464, obs 1 | ECLIPTIC-RA00 | 2024-07-07 | the same |
 | 6635, obs 2 | LAT90 | 2024-08-18 | the same |
-| 6635, obs 1 | ECLIPTIC-RA00 | 2024-11-24 | the same |
+| 6635, obs 1 | ECLIPTIC-RA00 | 2024-11-25 | the same |
 
-(From the MAST headers; the data have not been analysed here yet.) Questions for them:
+What they show (`validation/prism_multi/background_fetch.py` and `background_look.py`; rate images cut to SUB512):
 
-- The shape of `sky(λ)` in PRISM, and whether one curve times an amplitude describes all four visits.
-- How even the sky is over the rows of the slit, where the slit ends, and so which rows measure the sky.
-- How well the JWST background tool predicts each visit.
-- What our pedestal and 1/f steps do to a sky with no star.
+- **Where the sky falls.** Rows 8 to 22, even to a few per cent, with partly lit rows at each end. Rows 0 to 6 and 24 to
+  28 are dark (0.08 DN/s or less). Rows 29 to 31 see the next slit, at about a quarter of the level.
+- **How bright it is**, in DN/s per pixel inside the slit:
+
+  | Visit | 1.0-1.5 µm | 1.5-2.5 | 2.5-3.5 | 3.5-4.5 | 4.5-5.2 |
+  |---|---|---|---|---|---|
+  | ECLIPTIC-RA00, 2024-07-07 | 4.9 | 2.0 | 0.69 | 0.60 | 1.14 |
+  | ECLIPTIC-RA00, 2024-11-25 | 4.3 | 1.7 | 0.57 | 0.47 | 0.91 |
+  | LAT90, 2024-08-18 | 2.1 | 0.86 | 0.30 | 0.32 | 0.65 |
+
+- **One curve times an amplitude does not describe all visits.** The zodiacal light in the blue changes by 2.3 between
+  them and the rise in the red by 1.8, so at least two parts are needed.
+- **LAT90 of 2024-03-27 is not blank**: there is a bright source in the slit. It is left out.
+- **What it does to a depth.** For a sky like these, sky / starlight in the aperture of WASP-39 b is 0.01 to 0.05 % at
+  0.6-3.5 µm and 0.3 to 0.5 % at 4.5-5.2 µm. Left in, it would make the 2.1 % depth about 80 ppm too shallow at 5 µm and
+  less than 10 ppm below 3.5 µm. For TRAPPIST-1 it is at most a few ppm over most of the range.
+
+Still open: how well the JWST background tool predicts each visit, and G395H.
 
 They use the ALLSLITS subarray, not SUB512: the 1/f noise and the reference pixels differ, so the sky carries over to
 the time series, but the noise does not.

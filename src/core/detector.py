@@ -118,7 +118,7 @@ def group_1f_correct(segments, npixel=4, nsigma=10, column_window=3, row_window=
 
 
 def group_difference_1f(segments, valid, background_pixels, scale, scale_pixels=None,
-                        template_valid=None, shared_fraction=0.5, template='median'):
+                        template_valid=None, shared_fraction=0.5, template='median', sky=None):
     """Group-level 1/f correction with median templates of the groups.
 
     For every group ``k``, the template is the median over all integrations of group ``k``,
@@ -168,6 +168,12 @@ def group_difference_1f(segments, valid, background_pixels, scale, scale_pixels=
         above which they are used for its levels (see above). Default is 0.5.
     template : str, optional
         ``'median'`` (default) or ``'difference'`` (see above).
+    sky : numpy.ndarray, optional
+        ``(group, row, column)`` counts of a sky that does not vary in time, for pixels that see
+        both star and sky. It is left out of the templates, so that only the starlight is scaled
+        by the white-light factors. Without it, the sky is scaled too: in transit the template then
+        holds too little sky, the rest is removed as a 1/f level, and the sky that remains in the
+        ramps follows the light curve. Default is None (no sky in ``background_pixels``).
 
     Returns
     -------
@@ -189,15 +195,17 @@ def group_difference_1f(segments, valid, background_pixels, scale, scale_pixels=
 
     if template_valid is None:
         template_valid = valid
+    sky = np.zeros((ngroups, 1, 1), np.float32) if sky is None else np.asarray(sky, np.float32)
 
     def stacked(k, difference):
         values = []
         for data, good in zip(segments, template_valid):
             if difference:
                 both = good[:, k] & good[:, k+1]
-                values.append(np.where(both, data[:, k+1] - data[:, k], np.nan))
+                values.append(np.where(both, data[:, k+1] - data[:, k] - (sky[k+1] - sky[k]),
+                                       np.nan))
             else:
-                values.append(np.where(good[:, k], data[:, k], np.nan))
+                values.append(np.where(good[:, k], data[:, k] - sky[k], np.nan))
         return np.concatenate(values).astype(np.float32)
 
     templates = []
@@ -225,7 +233,7 @@ def group_difference_1f(segments, valid, background_pixels, scale, scale_pixels=
         for data, good, clean in zip(segments, valid, template_valid):
             for i in range(len(data)):
                 for k in range(ngroups):
-                    residual = data[i, k] - scale[integration] * templates[k]
+                    residual = data[i, k] - sky[k] - scale[integration] * templates[k]
                     use = good[i, k] & background_pixels
                     unflagged = use & clean[i, k]
                     excluded = use.sum() - unflagged.sum()
@@ -242,7 +250,8 @@ def group_difference_1f(segments, valid, background_pixels, scale, scale_pixels=
     return diagnostics
 
 
-def difference_1f(segments, valid, background_pixels, scale, jumps=None, shared_fraction=0.5):
+def difference_1f(segments, valid, background_pixels, scale, jumps=None, shared_fraction=0.5,
+                  sky=None):
     """1/f correction measured on the group differences (CDS frames) of the ramps.
 
     For every difference ``k`` (group ``k+1`` minus group ``k``), the template is its median
@@ -276,6 +285,9 @@ def difference_1f(segments, valid, background_pixels, scale, jumps=None, shared_
     shared_fraction : float, optional
         Fraction of the valid background pixels of a difference at a jump above which they
         are used for its levels. Default is 0.5.
+    sky : numpy.ndarray, optional
+        ``(group, row, column)`` counts of a sky that does not vary in time, left out of the
+        templates (see `group_difference_1f`).
 
     Returns
     -------
@@ -291,13 +303,15 @@ def difference_1f(segments, valid, background_pixels, scale, jumps=None, shared_
         raise ValueError('One white-light factor per integration is needed')
     if jumps is None:
         jumps = [np.zeros(good.shape, bool) for good in valid]
+    sky = np.zeros((ngroups, 1, 1), np.float32) if sky is None else np.asarray(sky, np.float32)
+    sky = np.diff(sky, axis=0)
 
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', RuntimeWarning)
         templates = []
         for k in range(ngroups - 1):
             values = [np.where(good[:, k] & good[:, k+1] & ~jump[:, k+1],
-                               data[:, k+1] - data[:, k], np.nan).astype(np.float32)
+                               data[:, k+1] - data[:, k] - sky[k], np.nan).astype(np.float32)
                       for data, good, jump in zip(segments, valid, jumps)]
             templates.append(np.nanmedian(np.concatenate(values), axis=0))
 
@@ -314,7 +328,7 @@ def difference_1f(segments, valid, background_pixels, scale, jumps=None, shared_
                     shared[integration, k] = excluded > shared_fraction * max(use.sum(), 1)
                     if not shared[integration, k]:
                         use = unflagged
-                    residual = difference[k] - scale[integration] * templates[k]
+                    residual = difference[k] - sky[k] - scale[integration] * templates[k]
                     level = np.nanmedian(np.where(use, residual, np.nan), axis=0)
                     levels[integration, k] = np.where(np.isfinite(level), level, 0.0)
                 data[i, 1:] -= np.cumsum(levels[integration], axis=0)[:, None, :].astype(

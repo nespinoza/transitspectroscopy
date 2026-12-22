@@ -26,6 +26,9 @@ Detailed development notes for the work below are in `docs/dev-notes/`.
   calibration_limit=...)`, see `docs/guides/charge-response.md`), trained for NIRSpec PRISM SUB512. It also corrects
   the ZEROFRAME and one-group ramps, and warns when groups average several frames. Lit pixels whose
   level is not their charge get `DO_NOT_USE`.
+- The group-level 1/f step holds the background of NIRISS/SOSS constant in time (it was scaled with the star, which made
+  depths too deep by depth × background / starlight; see `docs/guides/soss.md`). SOSS reductions made with `load` and
+  `stage2` between 2026-10-18 and this change should be run again.
 - `transitspectroscopy.charge_decoupling.ChargeDecouplingStep`: the same correction as a step of the JWST pipeline.
 - Ramp fit with read weights calibrated on transits, which also uses the zero group
   (`ramp_fit_method='read_weights'`, see `docs/guides/ramp-fitting.md`).

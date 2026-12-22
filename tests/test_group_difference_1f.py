@@ -376,3 +376,61 @@ def test_white_light_factors_are_the_aperture_rates_filtered_over_a_time_window(
     with pytest.raises(ValueError, match='integration time'):
         jwst.group_difference_1f_from_traces([ramp], [rates], traces, scene,
                                              np.zeros(scene.shape), settings)
+
+
+def sky_dip(ramp, clean_star, transit):
+    """In transit minus out, relative to out, of what is left of a pixel after the starlight."""
+    left = (ramp - clean_star)[:, -1] - (ramp - clean_star)[:, 0]
+    dip = transit < 1
+    return left[dip].mean(axis=0)/left[~dip].mean(axis=0) - 1
+
+
+@pytest.mark.parametrize('method', ['median', 'difference', 'differences'])
+def test_constant_sky_does_not_transit(method):
+    # Star and sky in every pixel (SOSS): the 1/f levels must not take the part of the sky that a
+    # template scaled as a whole lacks in transit.
+    from transitspectroscopy.core.detector import difference_1f, group_difference_1f
+    scene, transit, stripes, _, _ = prism_scene()
+    groups = (np.arange(NGROUPS) + 1.)[:, None, None]
+    star = transit[:, None, None, None]*scene*groups
+    sky = 5.*groups*np.ones((NROWS, NCOLS))
+    rows = np.abs(np.arange(NROWS) - CENTER)
+    background = np.repeat((rows >= 8)[:, None], NCOLS, axis=1)
+    aperture = np.repeat((rows <= 2)[:, None], NCOLS, axis=1)
+    valid = [np.ones(star.shape, bool)]
+    dips = {}
+    for name, given in (('kept', sky), ('scaled', None)):
+        data = star + sky + stripes[:, :, None, :]
+        if method == 'differences':
+            difference_1f([data], valid, background, transit, sky=given)
+        else:
+            group_difference_1f([data], valid, background, transit, aperture, template=method,
+                                sky=given)
+        dips[name] = np.median(sky_dip(data, star, transit)[background])
+    # (0.01 is the depth of the transit)
+    assert abs(dips['kept']) < 5e-4
+    assert dips['scaled'] == pytest.approx(-0.01, abs=2e-3)
+
+
+def test_constant_sky_of_the_modes():
+    # SOSS gives the background of its rates to the correction; a slit does not need it: its sky
+    # is on the rows of the slit only (CAL 4464, CAL 6635), and the 1/f pixels are outside.
+    models = pytest.importorskip('stdatamodels.jwst.datamodels')
+    assert jwst.group_1f_settings(instruments.get_mode('niriss/soss'))['constant_sky']
+    mode = instruments.get_mode('nirspec/prism')
+    settings = jwst.group_1f_settings(mode)
+    assert not settings['constant_sky']
+    scene, transit, stripes, clean, data = prism_scene()
+    columns = np.arange(NCOLS)
+    traces = {1: (columns, np.full(NCOLS, CENTER))}
+    groups = (np.arange(NGROUPS) + 1.)[:, None, None]
+    pixels = np.abs(np.arange(NROWS) - CENTER) >= 8
+    for constant, lit in ((True, np.ones(NROWS)), (False, 1.*~pixels)):
+        rate = 5.*np.repeat(lit[:, None], NCOLS, axis=1)
+        ramp, rates = prism_models(models, data + (rate*groups).astype(np.float32), scene, transit)
+        rates.data += rate.astype(np.float32)
+        jwst.group_difference_1f_from_traces([ramp], [rates], traces, scene, rate,
+                                             dict(settings, constant_sky=constant))
+        star = transit[:, None, None, None]*scene*groups
+        dip = np.median(sky_dip(ramp.data, star, transit)[lit > 0])
+        assert abs(dip) < 1e-3  # 0.01 is the depth of the transit
