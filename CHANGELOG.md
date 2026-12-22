@@ -23,7 +23,10 @@ Detailed development notes for the work below are in `docs/dev-notes/`.
 - Alternative correlated adjacent-read ramp fitter (`ramp_fit_method='sparta'`, see
   `docs/guides/ramp-fitting.md`), selectable in `ts.jwst.load`, `stage1` and MIRI calibration.
 - Charge-response correction in place of the linearity step (`detector_calibration(charge_response=...,
-  calibration_limit=...)`, see `docs/guides/charge-response.md`), trained for NIRSpec PRISM SUB512.
+  calibration_limit=...)`, see `docs/guides/charge-response.md`), trained for NIRSpec PRISM SUB512. It also corrects
+  the ZEROFRAME and one-group ramps, and warns when groups average several frames. Lit pixels whose
+  level is not their charge get `DO_NOT_USE`.
+- `transitspectroscopy.charge_decoupling.ChargeDecouplingStep`: the same correction as a step of the JWST pipeline.
 - Ramp fit with read weights calibrated on transits, which also uses the zero group
   (`ramp_fit_method='read_weights'`, see `docs/guides/ramp-fitting.md`).
 - `fit_background` in optimal extraction: a level per column and integration fitted together with the flux (default

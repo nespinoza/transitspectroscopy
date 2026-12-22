@@ -264,3 +264,114 @@ def test_exposure_summaries_combine():
     assert np.array_equal(whole['saturated'], sum(p['saturated'] for p in parts))
     assert np.allclose(whole['median_ramp'], parts[1]['median_ramp'])   # the part holding most integrations
     assert np.allclose(combine_exposure_summaries([parts[0]])['median_ramp'], parts[0]['median_ramp'])
+
+
+def ramp_model(data, gdq=None):
+    models = pytest.importorskip('stdatamodels.jwst.datamodels')
+    r = models.RampModel(data=data.copy(), groupdq=np.zeros(data.shape, np.uint8) if gdq is None else gdq,
+                         pixeldq=np.zeros(data.shape[-2:], np.uint32))
+    r.meta.subarray.xstart, r.meta.subarray.ystart = 1, 1
+    r.meta.exposure.nints, r.meta.exposure.ngroups = data.shape[:2]
+    r.meta.exposure.nframes = 1
+    r.meta.filename = 'test_nrs1.fits'
+    return r
+
+
+def test_coverage_of_the_pixel_terms():
+    coeffs, cap = np.zeros((NR, NC, 1)), np.full((NR, NC), np.inf)
+    coeffs[5:, :, 0] = 1e-3
+    cap[8:] = 10e3
+    m = ChargeResponse(curve=(0.1,), flows={}, pixel_knots=(0.,), pixel_coeffs=coeffs, pixel_cap=cap)
+    c = m.coverage(np.full((NR, NC), 11e3))                       # 1 kDN above: within the margin
+    assert (c['code'][:5] == 2).all() and (c['code'][5:] == 0).all()
+    c = m.coverage(np.full((NR, NC), 20e3))
+    assert (c['code'][5:8] == 0).all() and (c['code'][8:] == 1).all()
+    assert (ChargeResponse(curve=(0.1,), flows={}).coverage(np.ones((NR, NC)))['code'] == 2).all()
+
+
+def test_one_group_and_zero_frame(caplog):
+    from transitspectroscopy.jwst_references import charge_response_step, prepare_charge_response
+    full = ramp(trace(peak=45e3), nint=3, noise=5.0).astype(np.float32)
+    m = ChargeResponse(curve=(0.1,), flows={'couple_rows_m1': 0.02, 'edge_rows_m1': 0.05})
+    r = ramp_model(full[:, 2:3])
+    m, st = prepare_charge_response([r], m)
+    out = charge_response_step(r, m, st)
+    np.testing.assert_allclose(out.data, m.linearize(full[:, 2:3]), rtol=1e-6)
+    assert 'one group per integration' in caplog.text
+    r = ramp_model(full)
+    zf = full[:, 1].copy()
+    zf[:, 4, 4] = 0
+    r.meta.exposure.zero_frame, r.meta.exposure.nframes = True, 4
+    r.zeroframe = zf
+    m, st = prepare_charge_response([r], m)
+    out = charge_response_step(r, m, st)
+    np.testing.assert_allclose(out.zeroframe, np.where(zf == 0, 0, m.linearize(zf)), rtol=1e-6)
+    assert (out.zeroframe[:, 4, 4] == 0).all() and 'average 4 frames' in caplog.text
+
+
+def test_charge_decoupling_step(tmp_path, caplog):
+    pytest.importorskip('jwst')
+    from transitspectroscopy.charge_decoupling import ChargeDecouplingStep
+    from transitspectroscopy.jwst_references import (charge_response_step, combine_exposure_summaries,
+                                                     prepare_charge_response)
+    m = ChargeResponse(curve=(0.1,), flows={'couple_rows_m1': 0.02, 'edge_rows_m1': 0.05},
+                       metadata={'detector': 'NRS1'})
+    f = str(tmp_path/'response.fits')
+    m.save(f)
+    data = ramp(trace(peak=45e3), nint=8, noise=5.0).astype(np.float32)
+    whole = ramp_model(data)
+    m, st = prepare_charge_response([whole], f)
+    expect = charge_response_step(ramp_model(data), m, st).data
+
+    def step(r, **options):
+        s = ChargeDecouplingStep(response_file=f, output_dir=str(tmp_path), **options)
+        return s.process(r)
+
+    out = step(whole, save_coverage=True)
+    np.testing.assert_allclose(out.data, expect)
+    np.testing.assert_array_equal(whole.data, data)                # the input is not changed
+    assert out.meta.cal_step.linearity == 'COMPLETE'
+    assert (np.load(tmp_path/'test_nrs1_chargedecoupling_coverage.npz')['code'] == 2).all()
+    # two segments: summaries first, then each with the exposure's
+    parts = [ramp_model(data[:4]), ramp_model(data[4:])]
+    for i, r in enumerate(parts):
+        r.meta.exposure.nints, r.meta.exposure.segment_number = 8, i + 1
+        r.meta.filename = f'seg{i}.fits'
+        kept = step(r, save_state=True, stop_after_state=True)
+        np.testing.assert_array_equal(kept.data, r.data)
+    joined = str(tmp_path/'all.npz')
+    combine_exposure_summaries([str(tmp_path/f'seg{i}_chargedecoupling_state.npz') for i in (0, 1)], joined)
+    a, b = (step(r, user_state=joined) for r in parts)
+    assert 'segment of a longer exposure' not in caplog.text
+    np.testing.assert_allclose(np.concatenate([a.data, b.data]), expect, rtol=1e-3)
+    step(parts[1])
+    assert 'segment of a longer exposure' in caplog.text
+    # no file: skipped, unchanged
+    out = ChargeDecouplingStep().process(ramp_model(data))
+    assert out.meta.cal_step.linearity == 'SKIPPED'
+    np.testing.assert_array_equal(out.data, data)
+
+
+def test_a_pixel_whose_level_is_not_its_charge_is_flagged(caplog):
+    """a lit pixel that starts every integration high gets DO_NOT_USE, and its level stays out of the flows"""
+    pytest.importorskip('jwst')
+    from stdatamodels.jwst.datamodels import dqflags
+    from transitspectroscopy.jwst_references import charge_response_step, prepare_charge_response
+    light = trace(peak=30e3)
+    data = (ramp(light, nint=5, noise=5.0) + light - 100).astype(np.float32)   # the first read holds one group's light
+    m = ChargeResponse(curve=(0.05,), flows={'couple_cols_m1': 0.02})
+    r = ramp_model(data)
+    m, st = prepare_charge_response([r], m)
+    assert not st.offset.any() and not np.asarray(charge_response_step(r, m, st).pixeldq).any()
+    good = r.data.copy()
+    high = data.copy()
+    high[:, :, 10, 8] += 15e3
+    high[:, :, 1, 9] += 15e3                                        # hardly any light: not looked at
+    r = ramp_model(high)
+    m, st = prepare_charge_response([r], m)
+    assert [tuple(map(int, p)) for p in zip(*np.where(st.offset))] == [(10, 8)] and st.bad[10, 8]
+    out = charge_response_step(r, m, st)
+    dq = np.asarray(out.pixeldq)
+    assert dq[10, 8] == dqflags.pixel['DO_NOT_USE'] and (dq != 0).sum() == 1
+    assert 'not their charge' in caplog.text
+    assert np.abs(out.data[:, :, 10, 7]/good[:, :, 10, 7] - 1).max() < 0.01

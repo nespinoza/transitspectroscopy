@@ -233,7 +233,8 @@ class ExposureState:
     """what is fixed once per exposure, from its median ramp: valid group differences, the same with every pixel
     given a light (profile fit), the trace profile shapes, the flagged group differences, the bad pixels and the
     pixels already flagged at the first read (``first_read``, (nr, nc); every difference of theirs is flagged), and
-    the median ramp itself (``median_ramp``, (ng, nr, nc), recorded levels)"""
+    the median ramp itself (``median_ramp``, (ng, nr, nc), recorded levels). ``offset``: (nr, nc) lit pixels whose
+    levels are not their charge (`transitspectroscopy.jwst_references.offset_pixels`), None if not looked for"""
     valid: np.ndarray
     valid_light: np.ndarray
     shapes: tuple
@@ -243,6 +244,7 @@ class ExposureState:
     crop: tuple = None
     first_read: np.ndarray = None
     median_ramp: np.ndarray = None
+    offset: np.ndarray = None
 
     def flagged_reads(self):
         """(ng, nr, nc) flagged reads: read k + 1 where group difference k is flagged, read 0 where ``first_read``"""
@@ -369,6 +371,22 @@ class ChargeResponse:
                 Q = Q + X*f
         return Q
 
+    def coverage(self, X, origin=(0, 0), margin=2e3):
+        """How far the training of each pixel's own term covers the levels X (nr, nc; the highest one used per pixel,
+        detector orientation). Returns a dict of (nr, nc) maps: ``code``, 0 trained up to X (within ``margin`` DN),
+        1 trained below it only (the term is held at its last trained value), 2 no term (shared curve alone); and
+        ``trained``, the highest trained level (DN; inf without a cap, 0 without a term). For information: the
+        correction does not change with it and no pixel is flagged"""
+        X = np.asarray(X, dtype=float)
+        trained = np.zeros(X.shape)
+        if self.pixel_coeffs is not None and len(self.pixel_knots):
+            a, _ = self._window(self.pixel_coeffs, X.shape, origin)
+            cap = (np.full(self.pixel_coeffs.shape[:2], np.inf) if self.pixel_cap is None
+                   else np.where(np.isfinite(self.pixel_cap), self.pixel_cap, np.inf))
+            trained = np.where((a != 0).any(-1), self._window(cap, X.shape, origin)[0], 0.0)
+        code = np.where(trained == 0, 2, np.where(X > trained + margin, 1, 0)).astype(np.uint8)
+        return dict(code=code, trained=trained)
+
     # ----------------------------------------------------------------------------------------- exposure
     def prepare(self, Xmed, bad=None, origin=(0, 0), limit=None, fit_profile=True):
         """`ExposureState` from the exposure's median ramp Xmed (ng, nr, nc; recorded levels, detector orientation).
@@ -380,6 +398,12 @@ class ChargeResponse:
         bad = np.zeros(Xmed.shape[-2:], bool) if bad is None else np.asarray(bad, bool)
         rs, cs = self._crop(Xmed.shape[-2:], origin)
         bad_w = bad[rs, cs]
+        if len(Xmed) < 2:                                          # one read: only the pixels' own curves apply
+            first = Xmed[0] >= (self.ceiling if limit is None else limit)
+            none = np.zeros((0,) + Xmed.shape[-2:], bool)
+            nonew = np.zeros((0,) + self._in(bad_w).shape, bool)
+            return ExposureState(valid=nonew, valid_light=nonew, shapes=None, flagged=none, bad=bad_w,
+                                 origin=tuple(origin), crop=(rs, cs), first_read=first, median_ramp=Xmed)
         Xf = self._in(_fix_bad(Xmed[:, rs, cs], bad_w))
         ok = valid_differences(Xf, self.ceiling, self.reach, self.reach_cols, self.full_fraction, self.full_level)
         okp = ok.copy()
@@ -398,6 +422,8 @@ class ChargeResponse:
         """M (..., ng-1, nr, nc): charge moved into each pixel during each group difference of ramps X (..., ng, nr,
         nc; detector orientation), with what ``state`` fixes"""
         X = np.asarray(X, dtype=float)
+        if X.shape[-3] < 2:                                         # one read: no group difference to correct
+            return np.zeros(X.shape[:-3] + (0,) + X.shape[-2:])
         lead = X.shape[:-3]
         Xs = X.reshape((-1,) + X.shape[-3:])
         out = np.zeros((len(Xs), X.shape[-3] - 1) + X.shape[-2:])

@@ -120,6 +120,9 @@ calibrated dataset, use `transitspectroscopy.jwst.load.inspect_ramps` (see
 .. automodule:: transitspectroscopy.core.charge_response
    :members:
 
+.. automodule:: transitspectroscopy.charge_decoupling
+   :members:
+
 .. automodule:: transitspectroscopy.core.calibration_limit
    :members:
 

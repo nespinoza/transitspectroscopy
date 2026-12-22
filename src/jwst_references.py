@@ -11,13 +11,18 @@ What is fixed once per exposure (valid group differences for the flows, the trac
 limit) comes from the median ramp of all its segments (`prepare_charge_response`), so it cannot switch from one
 integration to the next.
 """
+import logging
+
 import numpy as np
 
 from .core.charge_response import ChargeResponse
+from .core.read_weights import zero_group_ratio
 
 __all__ = ['write_calibration_limit', 'data_origin', 'exposure_median_ramp', 'exposure_summary',
            'combine_exposure_summaries', 'prepare_charge_response',
-           'charge_response_step', 'CHARGE_RESPONSE_HISTORY']
+           'charge_response_step', 'exposure_coverage', 'CHARGE_RESPONSE_HISTORY']
+
+log = logging.getLogger(__name__)
 
 CHARGE_RESPONSE_HISTORY = 'transitspectroscopy: charge-response correction (linearity)'
 
@@ -178,7 +183,57 @@ def prepare_charge_response(ramps, model, bad_flags=('DO_NOT_USE',), median_ramp
     at_limit = np.cumsum(nsat > 0.5*ntot, axis=0) > 0              # (ng, nr, nc) reads, and every later one
     state.first_read = state.first_read | at_limit[0]
     state.flagged = state.flagged | at_limit[1:]
+    offset = offset_pixels(model, state, bad)
+    if offset.any():                                               # their levels must not enter the flows either
+        again = model.prepare(Xmed, bad=bad | offset, origin=state.origin, limit=np.inf)
+        again.first_read = again.first_read | at_limit[0]
+        again.flagged = again.flagged | at_limit[1:]
+        state = again
+    state.offset = offset
     return model, state
+
+
+def offset_pixels(model, state, bad, light_min=300.0, fraction=0.35, floor=100.0):
+    """(nr, nc) lit pixels whose levels are not the charge of the integration. The first read is, over the trace, a
+    fixed share of the first group difference (`read_weights.zero_group_ratio`; ~1 with one frame per group and no
+    gap). A pixel that starts every integration far from that share (TRAPPIST-1, window row 14, column 125: ~20 kDN
+    above it) has a level that does not say how much charge it collected, so no response curve can be read at it. Found:
+    pixels off by more than ``fraction`` of their first group difference + ``floor`` DN, that collect more than
+    ``light_min`` DN in it and are unflagged. ``bad``: pixels already known. None is looked for with one group, or when
+    no column is suited to measure the share"""
+    none = np.zeros(bad.shape, bool)
+    if len(state.median_ramp) < 2:
+        return none
+    charge = model.correct(state.median_ramp, state)
+    try:
+        ratio = zero_group_ratio(state.median_ramp, charge, bad)
+    except ValueError:
+        return none
+    lit = (charge[1] - charge[0] > light_min) & ~state.flagged[0] & ~state.flagged_reads()[0] & ~bad
+    first = charge[1] - charge[0]
+    with np.errstate(invalid='ignore'):
+        return (np.abs(charge[0] - ratio*first) > fraction*np.abs(first) + floor) & lit
+
+
+def exposure_coverage(model, state):
+    """`ChargeResponse.coverage` at the highest unflagged level of each pixel in the exposure's median ramp, with that
+    level as ``level``. It says which pixels rely on an extrapolation or on the shared curve alone; nothing is
+    flagged"""
+    X = np.where(state.flagged_reads(), -np.inf, np.nan_to_num(state.median_ramp))
+    level = X.max(0)
+    level = np.where(np.isfinite(level), level, 0.0)
+    return dict(model.coverage(level, state.origin), level=level)
+
+
+def _check_exposure(ramp):
+    """warnings for exposures the model was not trained for"""
+    nframes = ramp.meta.exposure.nframes or 1
+    if nframes > 1:
+        log.warning('Charge-response correction: groups average %d frames, but the model was trained on one frame per '
+                    'group. The correction is applied to the averages and is approximate.', nframes)
+    if ramp.data.shape[1] == 1:
+        log.warning('Charge-response correction: one group per integration. Each read is taken back to charge with its '
+                    "pixel's curve; the charge moved between pixels needs group differences and is not removed.")
 
 
 def charge_response_step(ramp, model, state, refit_profile=False, spill_rows=2, spill_cols=1, exposure_flags=True):
@@ -188,11 +243,17 @@ def charge_response_step(ramp, model, state, refit_profile=False, spill_rows=2, 
     integration, and only those, the first read included. Like the JWST saturation step, only the SATURATED bit is
     set or cleared; every other flag of a read (DO_NOT_USE of AD_FLOOR, ...) stays. The neighbours of a flagged
     pixel within ``spill_rows`` rows and ``spill_cols`` columns get DO_NOT_USE from its first flagged read on
-    (charge spilled past the limit is not modelled; 0 and 0 to switch off)"""
+    (charge spilled past the limit is not modelled; 0 and 0 to switch off). The ZEROFRAME, when the exposure has one,
+    is taken back to charge with the pixels' curves, as every first read; its zeros (bad or saturated) stay zero.
+    The exposure's `offset_pixels` get DO_NOT_USE in the pixel DQ"""
+    _check_exposure(ramp)
     sat, dnu = _flag('SATURATED'), _flag('DO_NOT_USE')
     data = ramp.data
     for i in range(data.shape[0]):
         data[i] = model.correct(np.asarray(data[i], dtype=float), state, refit_profile).astype(data.dtype)
+    if ramp.meta.exposure.zero_frame and ramp.hasattr('zeroframe') and ramp.zeroframe is not None:
+        zf = np.asarray(ramp.zeroframe)
+        ramp.zeroframe = np.where(zf == 0, 0, model.linearize(zf, state.origin)).astype(zf.dtype)
     gdq = np.asarray(ramp.groupdq)
     reads = state.flagged_reads()                                  # (ng, nr, nc)
     if exposure_flags:
@@ -202,6 +263,12 @@ def charge_response_step(ramp, model, state, refit_profile=False, spill_rows=2, 
         guard = model.spill_guard(reads, spill_rows, spill_cols)
         gdq |= np.where(guard, dnu, 0).astype(gdq.dtype)[None]
     ramp.groupdq = gdq
+    if state.offset is not None and state.offset.any():
+        log.warning('Charge-response correction: %d lit pixel(s) start each integration at a level that is not their '
+                    'charge and get DO_NOT_USE: (row, column) %s', state.offset.sum(),
+                    [(int(r), int(c)) for r, c in zip(*np.where(state.offset))][:10])
+        pdq = np.asarray(ramp.pixeldq)
+        ramp.pixeldq = pdq | np.where(state.offset, dnu, 0).astype(pdq.dtype)
     ramp.meta.cal_step.linearity = 'COMPLETE'
     if hasattr(ramp, 'add_history_entry'):
         ramp.add_history_entry(CHARGE_RESPONSE_HISTORY)
