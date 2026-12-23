@@ -202,7 +202,61 @@ What they show (`validation/prism_multi/background_fetch.py` and `background_loo
   0.6-3.5 µm and 0.3 to 0.5 % at 4.5-5.2 µm. Left in, it would make the 2.1 % depth about 80 ppm too shallow at 5 µm and
   less than 10 ppm below 3.5 µm. For TRAPPIST-1 it is at most a few ppm over most of the range.
 
-Still open: how well the JWST background tool predicts each visit, and G395H.
+**Against the JWST background tool** (same pointing and day; `validation/prism_multi/background_vs_tool.py`). The rates
+were put in MJy/sr with the CRDS flats and compared with the tool's sky after passing it through the response and the
+16-column image of the slit. Measured / tool:
+
+| Visit | 0.7-1 µm | 1-1.5 | 1.5-3 | 3-3.5 | 3.5-5.25 |
+|---|---|---|---|---|---|
+| ECLIPTIC-RA00, 2024-07-07 | 0.54 | 0.71 | 0.80-0.82 | 0.93 | 0.85-0.88 |
+| ECLIPTIC-RA00, 2024-11-25 | 0.61 | 0.81 | 0.91-0.95 | 1.00 | 0.94-0.97 |
+| LAT90, 2024-08-18 | 0.76 | 0.91 | 0.88-1.04 | 1.01 | 0.92-0.97 |
+
+- **From 1.5 µm on the tool is right to 5-20 %; below that it predicts up to twice the sky that is there.** The
+  calibration is not the reason: it gives WASP-39 5 to 12 % above 2MASS in J, H and K, and the ratio between two visits,
+  which needs no calibration, is also off (2.4 measured against 3.4 for the two extremes at 0.7-1 µm).
+- **It can say how large the sky will be, but not be subtracted.** Even with free amplitudes for its sky and thermal
+  parts, 8 to 14 % is left, as a pattern in wavelength.
+- **Measured curves do better.** Each ecliptic visit is described to 2-3 % by the other two visits with free
+  amplitudes, against 4 % or 13-16 % by one of them alone. For LAT90 the same test leaves 10 %, because the two ecliptic
+  visits are nearly the same shape and have to be extrapolated.
+
+**511 more blank fields, through the same slit** (`validation/prism_multi/sky_archive_fetch.py`, `sky_archive_look.py`).
+The fixed slits are never closed, so a full-frame PRISM exposure of the MSA or the IFU also records the sky in S1600A1,
+on the same pixels as SUB512. From the two longest public exposures of each visit, a visit is kept if the light is even
+along the slit (a source is not) and has the broad colors of the sky (a nebula or a planet's light has not); six with
+emission features (comets, a protostar) are left out. 511 visits of 129 programs remain, from 2022 to 2026 and at all
+ecliptic latitudes. Curves are taken from the other programs and fitted with free amplitudes:
+
+| Curves | Leftover, median visit | 90 % of visits below |
+|---|---|---|
+| 1 | 5.7 % | 11.6 % |
+| 2 | 2.3 % | 4.0 % |
+| 3 | 1.6 % | 3.5 % |
+| 4 | 0.6 % | 1.5 % |
+| two exposures of one visit (the floor) | 0.3 % | 0.6 % |
+
+- **Two curves do most of it**: together they set the level and how strong the red is against the blue. The third is
+  the 3.3 µm band of the Galaxy's PAHs, and the fourth a shift of the spectrum on the detector (next section).
+- **They carry over to the calibration programs** (ALLSLITS): two curves from the archive leave 1.8 to 3.2 % of the sky of
+  the three visits above, and three leave 0.7 to 1.7 %.
+- For WASP-39 b's 80 ppm at 5 µm, 2 % of the sky is 2 ppm. Finding the amplitudes under a star's wings is the harder part.
+
+**What the components are** (`sky_archive_geometry.py`, `sky_archive_pca.py`, `sky_archive_sources.py`). A centred PCA of
+the 511 spectra in DN/s has 94.4, 3.8, 0.9 and 0.5 % of the variance in its first four components:
+
+- **PC1 and PC2 are zodiacal light**, its level and its red-to-blue balance. Ecliptic latitude and longitude from the Sun
+  predict 98 % and 87 % of their variance in programs left out; the time of year adds to both (99 % and 94 %), as a
+  cloud tilted to the ecliptic would. Absolute ecliptic longitude adds nothing.
+- **PC3 is the 3.3 µm PAH band** with its 3.4 µm shoulder. Measured directly, the band follows the 100 µm dust emission
+  (rank correlation 0.89), and with the dust held fixed does not depend on ecliptic latitude (0.03).
+- **PC4 is not on the sky.** It is the mean sky moved along the detector: the derivative of the mean sky explains all but
+  8.5 % of it, and the shift, about 7 pixels over all visits, follows the tilt of the grating wheel (`GWA_XTIL`).
+- **No light of the Earth or the Moon is found.** Visits with the Earth within 80° of the boresight have
+  +0.75 ± 0.46 % (reflected) and +0.63 ± 0.46 % (thermal) of the sky more than those beyond 90°; for the Moon's thermal
+  light it is -0.45 ± 1.04 %. Light that is the same in all visits would not be seen by this test.
+
+Still open: G395H.
 
 They use the ALLSLITS subarray, not SUB512: the 1/f noise and the reference pixels differ, so the sky carries over to
 the time series, but the noise does not.
